@@ -9,7 +9,8 @@
     close: '<path d="m7 7 10 10M17 7 7 17"/>',
     wordmark: '<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18m0-18a9 9 0 0 0 0 18M3 12h18"/>',
     background: '<rect x="3.5" y="3.5" width="17" height="17" rx="3"/><path d="m4.5 19.5 15-15"/>',
-    moon: '<path d="M20.8 13A8.9 8.9 0 0 1 11 3.2a9 9 0 1 0 9.8 9.8Z"/>'
+    moon: '<path d="M20.8 13A8.9 8.9 0 0 1 11 3.2a9 9 0 1 0 9.8 9.8Z"/>',
+    dice: '<rect x="3.5" y="3.5" width="17" height="17" rx="4"/><circle cx="8" cy="8" r="1.1" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.1" fill="currentColor" stroke="none"/><circle cx="16" cy="16" r="1.1" fill="currentColor" stroke="none"/>'
   };
   const element = id => document.getElementById(id);
   const icon = name => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[name]}</svg>`;
@@ -49,6 +50,7 @@
   const anchor = () => locked().find(swatch => swatch.id === state.anchorId) ?? locked()[0];
   const anchorColor = () => anchor() ? Chroma.fromHex(anchor().hex) : null;
   const swatches = element('swatches');
+  const randomizeButton = element('randomize');
   const wheel = element('wheel');
   const hexField = element('hex');
   const range = element('lightness');
@@ -82,11 +84,10 @@
   function retune() {
     const reference = anchorColor();
     if (!reference) return;
-    for (const swatch of state.swatches) {
-      if (swatch.input && !swatch.locked) {
-        swatch.hex = Chroma.toHex(Chroma.quantize(Chroma.fromHex(swatch.input), state.mode, reference));
-      }
-    }
+    const editable = state.swatches.filter(swatch => swatch.hex && !swatch.locked);
+    if (!editable.length) return;
+    const matched = PaletteHarmony.match(editable.map(swatch => swatch.hex), state.mode, reference);
+    editable.forEach((swatch, index) => { swatch.input = swatch.hex = matched[index]; });
   }
 
   function revealSwatch(card, smooth = false) {
@@ -153,7 +154,10 @@
     const remove = card.querySelector('.remove');
     const copyButton = card.querySelector('.swatch-copy');
     selectButton.addEventListener('click', () => select(id));
-    pin.addEventListener('click', () => toggleLock(id));
+    pin.addEventListener('click', event => {
+      toggleLock(id);
+      if (event.detail > 0) cards.get(state.activeId).select.focus({ preventScroll: true });
+    });
     remove.addEventListener('click', () => deleteSwatch(id));
     copyButton.addEventListener('click', () => {
       const hex = state.swatches.find(swatch => swatch.id === id)?.hex;
@@ -166,6 +170,7 @@
   }
 
   function renderSwatches() {
+    randomizeButton.disabled = state.swatches.every(swatch => swatch.locked);
     state.swatches.forEach((swatch, index) => {
       const parts = cards.get(swatch.id) ?? makeCard(swatch.id);
       const { card, select, pin, remove, copyButton, value, caption } = parts;
@@ -363,9 +368,33 @@
     retune();
     refresh();
   }));
+
+  function randomizePalette() {
+    const editable = state.swatches.filter(swatch => !swatch.locked);
+    if (!editable.length) return;
+    const colors = PaletteHarmony.generate(editable.map(swatch => swatch.hex), state.mode, {
+      anchorHex: anchor()?.hex,
+      related: locked().map(swatch => swatch.hex)
+    });
+    editable.forEach((swatch, index) => { swatch.input = swatch.hex = colors[index]; });
+    refresh();
+  }
+
+  randomizeButton.addEventListener('click', randomizePalette);
+  document.addEventListener('keydown', event => {
+    if (event.key !== ' ' || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || randomizeButton.disabled) return;
+    if (event.target.closest?.('input, textarea, select, [contenteditable], [popover], button:not(.swatch-select), a[href]')) return;
+    event.preventDefault();
+    if (!event.repeat) randomizePalette();
+  });
+
   element('add').addEventListener('click', () => {
     const id = state.nextId++;
-    state.swatches.push({ id, hex: null, input: null, locked: false });
+    const related = state.swatches.map(swatch => swatch.hex).filter(Boolean);
+    const preferred = [active().hex, ...related].find(hex => hex && Chroma.fromHex(hex).c >= .004);
+    const anchorHex = anchor()?.hex ?? preferred ?? related[0];
+    const [hex] = PaletteHarmony.generate([null], state.mode, { anchorHex, related });
+    state.swatches.push({ id, hex, input: hex, locked: false });
     const { card } = makeCard(id);
     card.classList.add('is-collapsed');
     select(id, true, false);

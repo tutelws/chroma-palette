@@ -7,6 +7,7 @@ const Chroma = (() => {
     mono: [0]
   };
   const tau = Math.PI * 2;
+  const chromaSteps = [0, .14, .26, .38, .50, .62, .74, .86, 1];
   const clamp = (value, min = 0, max = 1) => Math.min(max, Math.max(min, value));
   const wrap = angle => ((angle % 360) + 360) % 360;
   const toLinear = value => value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4;
@@ -65,6 +66,11 @@ const Chroma = (() => {
     return clamp(color.c / (maxChroma(color.l, color.h) || 1));
   }
 
+  function toLab({ l, c, h }) {
+    const angle = h * tau / 360;
+    return [l, c * Math.cos(angle), c * Math.sin(angle)];
+  }
+
   function invertLightness(hex) {
     const { l, c, h } = fromHex(hex);
     const light = 1 - l;
@@ -99,8 +105,7 @@ const Chroma = (() => {
       const distance = option => Math.abs(wrap(option - color.h + 180) - 180);
       return distance(option) < distance(closest) ? option : closest;
     });
-    const steps = [0, .14, .26, .38, .50, .62, .74, .86, 1];
-    const radius = closestStep(steps, radiusOf(color));
+    const radius = closestStep(chromaSteps, radiusOf(color));
     return wheelColor(lightness, hue, radius);
   }
 
@@ -110,7 +115,7 @@ const Chroma = (() => {
     return luminance > .179 ? '#000000' : '#FFFFFF';
   }
 
-  return { turns, tau, clamp, wrap, fromHex, maxChroma, toRgb, toHex, wheelColor, radiusOf, angles, lightnessSteps, closestStep, quantize, inkFor, invertLightness };
+  return { turns, tau, chromaSteps, clamp, wrap, fromHex, maxChroma, toRgb, toHex, toLab, wheelColor, radiusOf, angles, lightnessSteps, closestStep, quantize, inkFor, invertLightness };
 })();
 
 if (typeof module !== 'undefined') module.exports = Chroma;

@@ -6,12 +6,13 @@
   <meta name="theme-color" content="#FFFFFF">
   <meta name="description" content="Build a color palette with a harmony-guided color wheel and preview it against any background.">
   <title>Chroma — Palette editor</title>
-  <link rel="stylesheet" href="styles.css?v=7">
-  <script defer src="color.js?v=6"></script>
+  <link rel="stylesheet" href="styles.css?v=8">
+  <script defer src="color.js?v=8"></script>
   <script defer src="color-names-data.js?v=14.51.0"></script>
   <script defer src="color-names.js?v=7"></script>
   <script defer src="wheel.js?v=3"></script>
-  <script defer src="palette.js?v=7"></script>
+  <script defer src="palette-harmony.js?v=8"></script>
+  <script defer src="palette.js?v=8"></script>
 </head>
 <body>
   <header class="topbar">
@@ -24,7 +25,10 @@
     <section aria-labelledby="palette-title">
       <div class="section-heading">
         <h1 id="palette-title">Palette</h1>
-        <button class="button" id="add" type="button"><span data-icon="plus"></span> Add color</button>
+        <div class="palette-actions">
+          <button class="button" id="randomize" type="button" aria-keyshortcuts="Space" title="Randomize unlocked colors (Space)"><span data-icon="dice"></span> Randomize</button>
+          <button class="button" id="add" type="button"><span data-icon="plus"></span> Add color</button>
+        </div>
       </div>
       <div class="swatches" id="swatches"></div>
     </section>

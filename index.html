@@ -7,7 +7,7 @@
   <meta name="description" content="Build a color palette with a harmony-guided color wheel and preview it against any background.">
   <title>Chroma — Palette editor</title>
   <link rel="icon" href="favicon.svg?v=1" type="image/svg+xml" sizes="any">
-  <link rel="stylesheet" href="styles.css?v=20">
+  <link rel="stylesheet" href="styles.css?v=21">
   <script defer src="color.js?v=20"></script>
   <script defer src="color-names-data.js?v=14.51.0"></script>
   <script defer src="color-names.js?v=7"></script>
@@ -53,7 +53,7 @@
       </div>
       <div id="anchor-slot"></div>
     </div>
-    <section aria-labelledby="palette-title">
+    <section class="palette-panel" aria-labelledby="palette-title">
       <div class="section-heading">
         <h1 id="palette-title">Palette</h1>
         <div class="palette-actions">
@@ -73,12 +73,6 @@
           <span id="marker" class="marker" aria-hidden="true" hidden></span>
         </div>
         <p id="wheel-help" class="wheel-help"></p>
-        <div class="tolerance-control">
-          <label for="tolerance">Snapping tolerance</label><output id="tolerance-value" for="tolerance"></output>
-          <input id="tolerance" type="range" min="0" max="100" value="75" aria-describedby="tolerance-help">
-          <p id="tolerance-help">Higher tolerance allows more distance from the rule points.</p>
-        </div>
-        <details id="point-key" class="point-key" hidden><summary>Harmony points</summary><ul id="point-list"></ul></details>
         <div class="range-field">
           <label for="lightness">Lightness</label><output id="lightness-value" for="lightness"></output>
           <input id="lightness" type="range" min="0" max="100" step="any" value="68" aria-describedby="lightness-help">
@@ -91,6 +85,12 @@
         <div class="hex-field"><label for="hex">HEX</label><input id="hex" spellcheck="false" autocomplete="off" maxlength="7" placeholder="#000000" aria-describedby="value-message"></div>
         <p id="value-message" class="value-message" hidden></p>
         <p id="wide-feedback" class="wide-feedback" role="status" hidden></p>
+        <div class="tolerance-control">
+          <label for="tolerance">Snapping tolerance</label><output id="tolerance-value" for="tolerance"></output>
+          <input id="tolerance" type="range" min="0" max="100" value="75" aria-describedby="tolerance-help">
+          <p id="tolerance-help">Higher tolerance allows more distance from the rule points.</p>
+        </div>
+        <details id="point-key" class="point-key" hidden><summary>Harmony points</summary><ul id="point-list"></ul></details>
       </div>
     </section>
   </main>

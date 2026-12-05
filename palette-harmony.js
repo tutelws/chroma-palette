@@ -9,7 +9,7 @@ const PaletteHarmony = (() => {
     return references.reduce((total, hues) => total + Math.min(...hues.map(hue => angleDistance(hue, color.h))), 0) / references.length;
   }
 
-  function candidates(mode, anchor) {
+  function candidates(mode, anchor, lightness = Chroma.lightnessSteps(anchor)) {
     const hues = Chroma.angles(mode, anchor);
     const unique = new Map();
 
@@ -18,7 +18,7 @@ const PaletteHarmony = (() => {
       if (!unique.has(hex)) unique.set(hex, { ...color, hex, lab: labOf(hex), radius });
     }
 
-    for (const l of Chroma.lightnessSteps(anchor)) {
+    for (const l of lightness) {
       add({ l, c: 0, h: 0 }, 0);
       for (const h of hues) {
         const max = Chroma.maxChroma(l, h);
@@ -28,9 +28,9 @@ const PaletteHarmony = (() => {
     return [...unique.values()];
   }
 
-  function createMatcher(mode, anchor, related = []) {
+  function createMatcher(mode, anchor, related = [], lightness) {
     const references = referenceHues(mode, related);
-    const palette = candidates(mode, anchor).map(color => ({
+    const palette = candidates(mode, anchor, lightness).map(color => ({
       color,
       penalty: .006 * Math.min(1, hueMismatch(color, references) / 75)
     }));

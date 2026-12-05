@@ -22,7 +22,7 @@
   const storageKey = 'chroma-palette-v1';
   const paletteVersion = 2;
   const defaultMode = 'wide';
-  const defaultBackground = () => ({ hex: '#FFFFFF', night: false, editedAtNight: false, snapping: true });
+  const defaultBackground = () => ({ hex: '#FFFFFF', night: false, editedAtNight: false, snapping: true, lightnessEdge: 'max' });
   function initial() {
     const seed = '#A98AF2';
     const colors = [seed, ...PaletteHarmony.match(['#F19B93', '#818DEB'], defaultMode, Chroma.fromHex(seed))];
@@ -32,6 +32,21 @@
     };
   }
   const isHex = value => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
+
+  function lightnessEdge(lightness, steps) {
+    if (lightness <= steps[0] + .03) return 'min';
+    if (lightness >= steps.at(-1) - .02) return 'max';
+    return null;
+  }
+
+  function restoreBackgroundEdge(workspace) {
+    const { background, swatches, anchorId } = workspace;
+    if (Object.hasOwn(background, 'lightnessEdge')) return;
+    const locked = swatches.filter(swatch => swatch.locked);
+    const basis = locked.find(swatch => swatch.id === anchorId) ?? locked[0] ?? swatches.find(swatch => swatch.hex);
+    const steps = basis && background.snapping !== false ? Chroma.lightnessSteps(Chroma.fromHex(basis.hex)) : [0, 1];
+    background.lightnessEdge = lightnessEdge(Chroma.fromHex(background.hex).l, steps);
+  }
 
   function restore() {
     try {
@@ -46,6 +61,7 @@
         if (saved.background.hex === '#F3F3F1' && !saved.background.editedAtNight && !saved.background.custom) {
           saved.background.hex = defaultBackground().hex;
         }
+        restoreBackgroundEdge(saved);
         return saved;
       }
     } catch {}
@@ -163,6 +179,7 @@
     pushRevision(to, committed);
     committed = target;
     Object.assign(state, { modes: {} }, JSON.parse(target.contents), { activeId: target.activeId });
+    restoreBackgroundEdge(state);
     committed = revision();
     reconcileSwatches();
     refreshBackground();
@@ -512,6 +529,7 @@
       state.anchorId = basis?.id ?? null;
       state.background = { ...background };
     }
+    restoreBackgroundEdge(state);
     reconcileSwatches();
     refreshBackground();
     if (!existing) retune();
@@ -645,8 +663,14 @@
     let background = state.background;
     const snapping = () => background.snapping !== false;
     const backgroundReference = () => snapping() ? referenceColor() : null;
+    const backgroundLevels = reference => [.045, ...Chroma.lightnessSteps(reference).filter(level => level >= .14 && level <= .90), .985];
     const displayedHex = () => background.night === background.editedAtNight ? background.hex : Chroma.invertLightness(background.hex);
     const displayedColor = () => Chroma.fromHex(displayedHex());
+    function displayedEdge() {
+      const edge = background.lightnessEdge;
+      if (!edge || background.night === background.editedAtNight) return edge;
+      return edge === 'max' ? 'min' : 'max';
+    }
     const wheelLightness = () => {
       const { l } = displayedColor();
       if (l > .9) return .73;
@@ -665,7 +689,7 @@
       onDragEnd: () => finishEdit(backgroundWheel),
       onPick(color) {
         const reference = backgroundReference();
-        const step = reference ? Chroma.closestStep(Chroma.lightnessSteps(reference), color.l) : undefined;
+        const step = reference ? Chroma.closestStep(backgroundLevels(reference), color.l) : undefined;
         applyBackground(Chroma.toHex(color), step);
       }
     });
@@ -674,7 +698,7 @@
       const hex = displayedHex();
       const color = Chroma.fromHex(hex);
       const reference = backgroundReference();
-      const steps = reference ? Chroma.lightnessSteps(reference) : [];
+      const steps = reference ? backgroundLevels(reference) : [];
       const foreground = Chroma.inkFor(hex);
       const root = document.documentElement;
       root.style.setProperty('--background', hex);
@@ -705,33 +729,43 @@
 
     function snappedHex(hex, requestedLightness) {
       const reference = backgroundReference();
-      if (!reference) return hex;
+      if (!reference || (requestedLightness === undefined && /^#(?:FFFFFF|000000)$/i.test(hex))) return hex;
       const basis = referenceSwatch();
       const related = locked().filter(swatch => swatch.id !== basis.id).map(swatch => swatch.hex);
       const key = [state.mode, basis.hex, ...related].join(',');
       if (matchKey !== key) {
         matchKey = key;
-        matchBackground = PaletteHarmony.createMatcher(state.mode, reference, related);
+        matchBackground = PaletteHarmony.createMatcher(state.mode, reference, related, backgroundLevels(reference));
       }
       return matchBackground(hex, requestedLightness);
     }
 
-    function setBackground(hex) {
+    function setBackground(hex, edge) {
       background.hex = hex;
       background.editedAtNight = background.night;
       background.custom = true;
+      background.lightnessEdge = edge;
     }
 
     function retuneBackground() {
       const current = displayedHex();
-      const closest = snappedHex(current);
-      if (closest !== current) setBackground(closest);
+      const reference = backgroundReference();
+      if (reference && !/^#(?:FFFFFF|000000)$/i.test(current)) {
+        const steps = backgroundLevels(reference);
+        const edge = displayedEdge();
+        const level = edge === 'max' ? steps.at(-1) : edge === 'min' ? steps[0] : undefined;
+        const closest = snappedHex(current, level);
+        if (closest !== current) setBackground(closest, edge ?? lightnessEdge(Chroma.fromHex(closest).l, steps));
+      }
       renderBackground();
     }
 
     function applyBackground(hex, requestedLightness) {
       clearBackgroundError();
-      setBackground(snappedHex(hex, requestedLightness));
+      const reference = backgroundReference();
+      const closest = snappedHex(hex, requestedLightness);
+      const level = requestedLightness ?? Chroma.fromHex(closest).l;
+      setBackground(closest, lightnessEdge(level, reference ? backgroundLevels(reference) : [0, 1]));
       renderBackground(requestedLightness);
       save();
     }
@@ -766,7 +800,7 @@
       rangeColor ??= displayedColor();
       const reference = backgroundReference();
       const value = Number(lightness.value);
-      const shade = reference ? Chroma.lightnessSteps(reference)[value] : value / 100;
+      const shade = reference ? backgroundLevels(reference)[value] : value / 100;
       const color = Chroma.wheelColor(shade, rangeColor.h, Chroma.radiusOf(rangeColor));
       backgroundPicker.reset();
       applyBackground(Chroma.toHex(color), shade);

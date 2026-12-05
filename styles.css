@@ -142,6 +142,9 @@ canvas[aria-disabled='true'] { cursor: default; }
 .range-field input::-moz-range-track { height: 1px; background: var(--line); }
 .range-field input::-webkit-slider-thumb { appearance: none; width: 13px; height: 13px; margin-top: -6px; border-radius: 50%; border: 1px solid currentColor; background: var(--background); }
 .range-field input::-moz-range-thumb { width: 11px; height: 11px; border-radius: 50%; border: 1px solid currentColor; background: var(--background); }
+.lightness-ticks { display: flex; justify-content: space-between; grid-column: 1 / -1; margin: -8px 6px 0; pointer-events: none; }
+.lightness-ticks span { width: 1px; height: 4px; background: var(--line); }
+.lightness-help { grid-column: 1 / -1; font-size: .8rem; font-weight: 400; }
 .harmony-settings { border-top: 1px solid var(--faint-line); margin-top: 9px; padding-top: 12px; }
 .harmony-list { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 9px; }
 .harmony-list button { min-height: 31px; padding: 0 8px; }

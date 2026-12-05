@@ -52,6 +52,8 @@
   const wheel = element('wheel');
   const hexField = element('hex');
   const range = element('lightness');
+  const ticks = element('lightness-ticks');
+  const lightnessHelp = element('lightness-help');
   const marker = element('marker');
   const intent = element('intent');
   const guides = element('guides');
@@ -64,6 +66,7 @@
   let shade = .68;
   let guideKey;
   let anchorKey;
+  let rangeSource;
   let toastTimer;
   const picker = ColorWheel.attach(wheel, {
     getLightness: () => shade,
@@ -262,14 +265,23 @@
     const swatch = active();
     const color = swatch.hex ? Chroma.fromHex(swatch.hex) : null;
     const reference = anchorColor();
+    const steps = reference && !swatch.locked ? Chroma.lightnessSteps(reference) : [];
+    if (steps.length && !color) shade = Chroma.closestStep(steps, shade);
     renderSwatches();
     renderWheel(reference, color, swatch.locked);
     renderAnchor(reference);
     hexField.value = swatch.hex ?? '';
     hexField.disabled = swatch.locked;
     range.disabled = swatch.locked;
-    range.value = Math.round(shade * 100);
-    element('lightness-value').textContent = `${range.value}%`;
+    const percentage = `${Math.round(shade * 100)}%`;
+    range.max = steps.length ? steps.length - 1 : 100;
+    range.value = steps.length ? steps.indexOf(Chroma.closestStep(steps, shade)) : Math.round(shade * 100);
+    range.setAttribute('aria-valuetext', percentage);
+    element('lightness-value').textContent = percentage;
+    ticks.hidden = lightnessHelp.hidden = !steps.length;
+    if (ticks.childElementCount !== steps.length) {
+      ticks.replaceChildren(...steps.map(() => document.createElement('span')));
+    }
     element('selected-title').textContent = `Swatch ${state.swatches.indexOf(swatch) + 1}`;
   }
 
@@ -291,9 +303,10 @@
     if (swatch.locked) return;
     clearHexError();
     const reference = anchorColor();
+    const applied = Chroma.quantize(color, state.mode, reference);
     swatch.input = exactHex ?? Chroma.toHex(color);
-    swatch.hex = reference ? Chroma.toHex(Chroma.quantize(color, state.mode, reference)) : swatch.input;
-    shade = color.l;
+    swatch.hex = reference ? Chroma.toHex(applied) : swatch.input;
+    shade = applied.l;
     render();
     save();
   }
@@ -329,13 +342,16 @@
     if (event.key === 'Escape') { clearHexError(); hexField.value = active().hex ?? ''; }
   });
   range.addEventListener('input', () => {
-    const value = Number(range.value) / 100;
     const swatch = active();
+    const reference = anchorColor();
+    const index = Number(range.value);
+    const value = reference ? Chroma.lightnessSteps(reference)[index] : index / 100;
     picker.reset();
     if (!swatch.hex) { shade = value; render(); return; }
-    const previous = Chroma.fromHex(swatch.input ?? swatch.hex);
-    applyColor(Chroma.wheelColor(value, previous.h, Chroma.radiusOf(previous)));
+    rangeSource ??= Chroma.fromHex(swatch.input ?? swatch.hex);
+    applyColor(Chroma.wheelColor(value, rangeSource.h, Chroma.radiusOf(rangeSource)));
   });
+  range.addEventListener('blur', () => { rangeSource = undefined; });
 
   harmonyButtons.forEach(button => button.addEventListener('click', () => {
     state.mode = button.dataset.mode;

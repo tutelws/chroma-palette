@@ -6,10 +6,10 @@
   <meta name="theme-color" content="#FFFFFF">
   <meta name="description" content="Build a color palette with a harmony-guided color wheel and preview it against any background.">
   <title>Chroma — Palette editor</title>
-  <link rel="stylesheet" href="styles.css?v=5">
-  <script defer src="color.js?v=3"></script>
+  <link rel="stylesheet" href="styles.css?v=6">
+  <script defer src="color.js?v=6"></script>
   <script defer src="wheel.js?v=3"></script>
-  <script defer src="palette.js?v=4"></script>
+  <script defer src="palette.js?v=6"></script>
 </head>
 <body>
   <header class="topbar">
@@ -41,7 +41,12 @@
         <h2 id="selected-title"></h2>
         <div class="hex-field"><label for="hex">HEX</label><input id="hex" spellcheck="false" autocomplete="off" maxlength="7" placeholder="#000000" aria-describedby="value-message"></div>
         <p id="value-message" class="value-message" hidden></p>
-        <div class="range-field"><label for="lightness">Lightness</label><output id="lightness-value" for="lightness"></output><input id="lightness" type="range" min="0" max="100" value="68"></div>
+        <div class="range-field">
+          <label for="lightness">Lightness</label><output id="lightness-value" for="lightness"></output>
+          <input id="lightness" type="range" min="0" max="100" value="68" aria-describedby="lightness-help">
+          <div id="lightness-ticks" class="lightness-ticks" aria-hidden="true" hidden></div>
+          <p id="lightness-help" class="lightness-help" hidden>Steps follow the anchor’s lightness.</p>
+        </div>
         <div class="harmony-settings">
           <div class="panel-heading"><h3>Harmony</h3><div id="anchor-slot"></div></div>
           <div class="harmony-list" id="harmonies" role="group" aria-label="Color harmony">

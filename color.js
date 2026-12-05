@@ -76,19 +76,32 @@ const Chroma = (() => {
     return anchor.c < .004 ? [] : turns[mode].map(turn => wrap(anchor.h + turn));
   }
 
+  function lightnessSteps(anchor) {
+    const steps = [];
+    for (let offset = -6; offset <= 6; offset += 1) {
+      const lightness = anchor.l + offset * .15;
+      if (lightness >= 0 && lightness <= 1) steps.push(lightness);
+    }
+    return steps;
+  }
+
+  function closestStep(steps, value) {
+    return steps.reduce((closest, step) => Math.abs(step - value) < Math.abs(closest - value) ? step : closest);
+  }
+
   function quantize(color, mode, anchor) {
     if (!anchor) return color;
+    const lightness = closestStep(lightnessSteps(anchor), color.l);
     const hues = angles(mode, anchor);
-    if (!hues.length || color.c < .004) return { ...color, c: 0 };
+    if (!hues.length || color.c < .004) return { ...color, l: lightness, c: 0 };
 
     const hue = hues.reduce((closest, option) => {
       const distance = option => Math.abs(wrap(option - color.h + 180) - 180);
       return distance(option) < distance(closest) ? option : closest;
     });
     const steps = [0, .14, .26, .38, .50, .62, .74, .86, 1];
-    const wanted = radiusOf(color);
-    const radius = steps.reduce((closest, step) => Math.abs(step - wanted) < Math.abs(closest - wanted) ? step : closest);
-    return wheelColor(color.l, hue, radius);
+    const radius = closestStep(steps, radiusOf(color));
+    return wheelColor(lightness, hue, radius);
   }
 
   function inkFor(hex) {
@@ -97,7 +110,7 @@ const Chroma = (() => {
     return luminance > .179 ? '#000000' : '#FFFFFF';
   }
 
-  return { turns, tau, clamp, wrap, fromHex, maxChroma, toRgb, toHex, wheelColor, radiusOf, angles, quantize, inkFor, invertLightness };
+  return { turns, tau, clamp, wrap, fromHex, maxChroma, toRgb, toHex, wheelColor, radiusOf, angles, lightnessSteps, closestStep, quantize, inkFor, invertLightness };
 })();
 
 if (typeof module !== 'undefined') module.exports = Chroma;

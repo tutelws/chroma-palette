@@ -23,10 +23,14 @@
   const paletteVersion = 2;
   const defaultMode = 'wide';
   const defaultBackground = () => ({ hex: '#FFFFFF', night: false, editedAtNight: false, snapping: true });
-  const initial = () => ({
-    swatches: ['#A98AF2', '#F19B93', '#818DEB'].map((hex, index) => ({ id: index + 1, hex, input: hex, locked: false })),
-    activeId: 1, anchorId: null, mode: defaultMode, nextId: 4, version: paletteVersion, background: defaultBackground()
-  });
+  function initial() {
+    const seed = '#A98AF2';
+    const colors = [seed, ...PaletteHarmony.match(['#F19B93', '#818DEB'], defaultMode, Chroma.fromHex(seed))];
+    return {
+      swatches: colors.map((hex, index) => ({ id: index + 1, hex, input: hex, locked: false })),
+      activeId: 1, anchorId: null, mode: defaultMode, nextId: 4, version: paletteVersion, background: defaultBackground(), modes: {}
+    };
+  }
   const isHex = value => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
 
   function restore() {
@@ -38,6 +42,7 @@
         if (!saved.swatches.some(swatch => swatch.id === saved.activeId)) saved.activeId = saved.swatches[0].id;
         saved.nextId = saved.swatches.reduce((id, swatch) => Math.max(id, swatch.id + 1), 1);
         if (!isHex(saved.background?.hex)) saved.background = defaultBackground();
+        saved.modes ??= {};
         if (saved.background.hex === '#F3F3F1' && !saved.background.editedAtNight && !saved.background.custom) {
           saved.background.hex = defaultBackground().hex;
         }
@@ -58,7 +63,9 @@
   const active = () => state.swatches.find(swatch => swatch.id === state.activeId);
   const locked = () => state.swatches.filter(swatch => swatch.locked);
   const anchor = () => locked().find(swatch => swatch.id === state.anchorId) ?? locked()[0];
-  const anchorColor = () => anchor() ? Chroma.fromHex(anchor().hex) : null;
+  const referenceSwatch = () => anchor() ?? state.swatches.find(swatch => swatch.hex);
+  const referenceColor = () => referenceSwatch() ? Chroma.fromHex(referenceSwatch().hex) : null;
+  const editingReference = () => active().id === referenceSwatch()?.id;
   const swatches = element('swatches');
   const randomizeButton = element('randomize');
   const undoButton = element('undo');
@@ -82,6 +89,7 @@
   let anchorKey;
   let rangeSource;
   let toastTimer;
+  let toastAnchor;
   const picker = ColorWheel.attach(wheel, {
     getLightness: () => shade,
     getColor: () => active().hex ? Chroma.fromHex(active().hex) : null,
@@ -92,8 +100,8 @@
   });
 
   function revision() {
-    const { swatches, anchorId, mode, nextId, background, activeId } = state;
-    return { activeId, contents: JSON.stringify({ swatches, anchorId, mode, nextId, background }) };
+    const { swatches, anchorId, mode, nextId, background, activeId, modes } = state;
+    return { activeId, contents: JSON.stringify({ swatches, anchorId, mode, nextId, background, modes }) };
   }
 
   function readHistory(stack) {
@@ -154,8 +162,15 @@
     if (!target) return;
     pushRevision(to, committed);
     committed = target;
-    Object.assign(state, JSON.parse(target.contents), { activeId: target.activeId });
+    Object.assign(state, { modes: {} }, JSON.parse(target.contents), { activeId: target.activeId });
+    committed = revision();
+    reconcileSwatches();
+    refreshBackground();
+    refresh();
+    revealSwatch(cards.get(state.activeId).card);
+  }
 
+  function reconcileSwatches() {
     const restoredIds = new Set(state.swatches.map(swatch => swatch.id));
     swatches.querySelectorAll('.is-collapsed[inert]').forEach(card => card.remove());
     for (const [id, { card }] of cards) {
@@ -169,18 +184,15 @@
       if (card !== nextCard) swatches.insertBefore(card, nextCard);
       nextCard = card.nextElementSibling;
     }
-    refreshBackground();
-    refresh();
-    revealSwatch(cards.get(state.activeId).card);
   }
 
   function retune() {
-    const reference = anchorColor();
-    if (!reference) return;
+    const basis = referenceSwatch();
+    if (!basis) return;
     retuneBackground();
-    const editable = state.swatches.filter(swatch => swatch.hex && !swatch.locked);
+    const editable = state.swatches.filter(swatch => swatch.hex && !swatch.locked && swatch.id !== basis.id);
     if (!editable.length) return;
-    const matched = PaletteHarmony.match(editable.map(swatch => swatch.hex), state.mode, reference);
+    const matched = PaletteHarmony.match(editable.map(swatch => swatch.hex), state.mode, Chroma.fromHex(basis.hex));
     editable.forEach((swatch, index) => { swatch.input = swatch.hex = matched[index]; });
   }
 
@@ -213,8 +225,9 @@
   function toggleLock(id) {
     const swatch = state.swatches.find(item => item.id === id);
     if (!swatch?.hex) return;
+    const previousAnchor = anchor()?.id;
     swatch.locked = !swatch.locked;
-    if (swatch.locked || state.anchorId === id) state.anchorId = swatch.locked ? id : locked()[0]?.id ?? null;
+    state.anchorId = swatch.locked ? previousAnchor ?? id : anchor()?.id ?? null;
     swatch.input = swatch.hex;
     retune();
     refresh();
@@ -224,12 +237,13 @@
     if (state.swatches.length === 1) return;
     const index = state.swatches.findIndex(swatch => swatch.id === id);
     const wasLocked = state.swatches[index].locked;
+    const wasReference = referenceSwatch()?.id === id;
     const { card } = cards.get(id);
     cards.delete(id);
     card.inert = true;
     card.classList.add('is-collapsed');
     state.swatches.splice(index, 1);
-    if (state.anchorId === id) {
+    if (wasReference) {
       state.anchorId = locked()[0]?.id ?? null;
       retune();
     } else if (wasLocked) retuneBackground();
@@ -257,7 +271,7 @@
     remove.addEventListener('click', () => deleteSwatch(id));
     copyButton.addEventListener('click', () => {
       const hex = state.swatches.find(swatch => swatch.id === id)?.hex;
-      if (hex) copy(hex);
+      if (hex) copy(hex, copyButton);
     });
     swatches.append(card);
     const parts = { card, select: selectButton, pin, remove, copyButton, value: card.querySelector('.swatch-value'), caption: card.querySelector('.swatch-caption') };
@@ -314,8 +328,8 @@
     picker.draw();
     wheel.setAttribute('aria-disabled', readOnly);
     const mode = element('mode');
-    mode.textContent = reference ? 'Harmony snap' : 'Free pick';
-    let help = 'Click or drag to pick a color.';
+    mode.textContent = editingReference() ? 'Reference' : reference ? 'Harmony snap' : 'Free pick';
+    let help = editingReference() ? 'Editing this color updates the palette.' : 'Click or drag to pick a color.';
     if (readOnly) help = 'Unlock this swatch to edit its color.';
     else if (reference) help = reference.c < .004 ? 'Adjust lightness to pick a shade of gray.' : 'The guides show where colors snap.';
     element('wheel-help').textContent = help;
@@ -325,20 +339,20 @@
     ColorWheel.positionMarker(intent, reference && rawPoint && !readOnly ? rawPoint : null);
   }
 
-  function renderAnchor(reference) {
+  function renderAnchor() {
     const locks = locked();
-    const basis = anchor();
-    const key = locks.map(swatch => `${state.swatches.indexOf(swatch)}:${swatch.id}:${swatch.hex}`).join(',') + `/${basis?.id}`;
+    const basis = referenceSwatch();
+    const key = locks.map(swatch => `${state.swatches.indexOf(swatch)}:${swatch.id}:${swatch.hex}`).join(',') + `/${basis?.id}:${basis?.hex}`;
     if (key !== anchorKey) {
       anchorKey = key;
       anchorSlot.replaceChildren();
-      if (locks.length === 1) {
+      if (basis && locks.length < 2) {
         const label = document.createElement('span');
         const dot = document.createElement('span');
         label.className = 'anchor-label';
         dot.className = 'anchor-dot';
         dot.style.background = basis.hex;
-        label.append(dot, basis.hex);
+        label.append('Reference ', dot, basis.hex);
         anchorSlot.append(label);
       } else if (locks.length > 1) {
         const picker = document.createElement('div');
@@ -361,15 +375,10 @@
         anchorSlot.append(picker);
       }
     }
-    let help = 'Lock the color to enable harmony snapping.';
-    if (reference?.c < .004) help = 'A gray anchor gives you shades of gray.';
-    else if (reference && state.mode === 'wide') help = 'Pick neighboring hues or contrasting accents.';
-    else if (reference) help = 'Unlocked swatches follow the harmony anchor.';
-    element('harmony-help').textContent = help;
     harmonyButtons.forEach(button => button.setAttribute('aria-pressed', button.dataset.mode === state.mode));
   }
 
-  function renderLightness(slider, output, marks, shade, steps) {
+  function renderLightness(slider, output, marks, shade, steps, preview) {
     const percentage = `${Math.round(shade * 100)}%`;
     slider.max = steps.length ? steps.length - 1 : 100;
     slider.value = steps.length ? steps.indexOf(Chroma.closestStep(steps, shade)) : Math.round(shade * 100);
@@ -379,21 +388,37 @@
     if (marks.childElementCount !== steps.length) {
       marks.replaceChildren(...steps.map(() => document.createElement('span')));
     }
+    const levels = steps.length ? steps : [0, .125, .25, .375, .5, .625, .75, .875, 1];
+    const interval = 100 / (levels.length - 1);
+    const fill = levels.map((level, index) => {
+      const hex = preview(level);
+      if (!steps.length) return `${hex} ${index * interval}%`;
+      const start = Math.max(0, (index - .5) * interval);
+      const end = Math.min(100, (index + .5) * interval);
+      return `${hex} ${start}% ${end}%`;
+    });
+    slider.style.setProperty('--lightness-preview', `linear-gradient(90deg, ${fill.join(', ')})`);
+    slider.style.setProperty('--thumb-color', preview(shade));
   }
 
   function render() {
     const swatch = active();
     const color = swatch.hex ? Chroma.fromHex(swatch.hex) : null;
-    const reference = anchorColor();
+    const reference = editingReference() ? null : referenceColor();
     const steps = reference && !swatch.locked ? Chroma.lightnessSteps(reference) : [];
     if (steps.length && !color) shade = Chroma.closestStep(steps, shade);
     renderSwatches();
     renderWheel(reference, color, swatch.locked);
-    renderAnchor(reference);
+    renderAnchor();
     hexField.value = swatch.hex ?? '';
     hexField.disabled = swatch.locked;
     range.disabled = swatch.locked;
-    renderLightness(range, element('lightness-value'), ticks, shade, steps);
+    const source = rangeSource ?? Chroma.fromHex(swatch.input ?? swatch.hex ?? '#808080');
+    const radius = Chroma.radiusOf(source);
+    renderLightness(range, element('lightness-value'), ticks, shade, steps, level => {
+      const sample = Chroma.wheelColor(level, source.h, radius);
+      return Chroma.toHex(Chroma.quantize(sample, state.mode, reference));
+    });
     lightnessHelp.hidden = !steps.length;
     selectedTitle.textContent = cards.get(swatch.id).caption.textContent || 'Empty swatch';
     selectedTitle.style.setProperty('--title-fill', swatch.hex ?? 'transparent');
@@ -418,11 +443,12 @@
     const swatch = active();
     if (swatch.locked) return;
     clearHexError();
-    const reference = anchorColor();
+    const reference = editingReference() ? null : referenceColor();
     const applied = Chroma.quantize(color, state.mode, reference);
     swatch.input = exactHex ?? Chroma.toHex(color);
     swatch.hex = reference ? Chroma.toHex(applied) : swatch.input;
     shade = applied.l;
+    if (!reference) retune();
     render();
     save();
   }
@@ -461,7 +487,7 @@
   });
   range.addEventListener('input', () => {
     const swatch = active();
-    const reference = anchorColor();
+    const reference = editingReference() ? null : referenceColor();
     const index = Number(range.value);
     const value = reference ? Chroma.lightnessSteps(reference)[index] : index / 100;
     picker.reset();
@@ -472,11 +498,28 @@
   range.addEventListener('blur', () => { rangeSource = undefined; });
   groupSlider(range);
 
-  harmonyButtons.forEach(button => button.addEventListener('click', () => {
-    state.mode = button.dataset.mode;
-    retune();
+  function selectMode(mode) {
+    if (mode === state.mode) return;
+    const { swatches, activeId, anchorId, nextId, background } = state;
+    const basis = anchor();
+    const existing = state.modes[mode];
+    state.modes[state.mode] = { swatches, activeId, anchorId, nextId, background };
+    delete state.modes[mode];
+    state.mode = mode;
+    if (existing) Object.assign(state, existing);
+    else {
+      state.swatches = swatches.map(swatch => ({ ...swatch, locked: swatch.id === basis?.id }));
+      state.anchorId = basis?.id ?? null;
+      state.background = { ...background };
+    }
+    reconcileSwatches();
+    refreshBackground();
+    if (!existing) retune();
     refresh();
-  }));
+    revealSwatch(cards.get(state.activeId).card);
+  }
+
+  harmonyButtons.forEach(button => button.addEventListener('click', () => selectMode(button.dataset.mode)));
 
   function randomizePalette() {
     const editable = state.swatches.filter(swatch => !swatch.locked);
@@ -486,6 +529,7 @@
       related: locked().map(swatch => swatch.hex)
     });
     editable.forEach((swatch, index) => { swatch.input = swatch.hex = colors[index]; });
+    retuneBackground();
     refresh();
   }
 
@@ -524,8 +568,7 @@
   element('add').addEventListener('click', () => {
     const id = state.nextId++;
     const related = state.swatches.map(swatch => swatch.hex).filter(Boolean);
-    const preferred = [active().hex, ...related].find(hex => hex && Chroma.fromHex(hex).c >= .004);
-    const anchorHex = anchor()?.hex ?? preferred ?? related[0];
+    const anchorHex = referenceSwatch()?.hex;
     const [hex] = PaletteHarmony.generate([null], state.mode, { anchorHex, related });
     state.swatches.push({ id, hex, input: hex, locked: false });
     const { card } = makeCard(id);
@@ -538,18 +581,38 @@
     });
   });
 
-  function toast(message) {
+  function positionToast() {
     const notice = element('toast');
+    if (notice.hidden || !toastAnchor) return;
+    const bounds = toastAnchor.getBoundingClientRect();
+    if (!toastAnchor.isConnected || bounds.right <= 0 || bounds.left >= innerWidth || bounds.bottom <= 0 || bounds.top >= innerHeight) {
+      notice.hidden = true;
+      return;
+    }
+    const beside = bounds.right + notice.offsetWidth + 12 <= innerWidth;
+    const left = beside ? bounds.right + 7 : bounds.left;
+    const top = beside ? (bounds.top + bounds.bottom - notice.offsetHeight) / 2 : bounds.top - notice.offsetHeight - 6;
+    notice.style.left = `${Math.max(8, Math.min(left, innerWidth - notice.offsetWidth - 8))}px`;
+    notice.style.top = `${Math.max(8, Math.min(top, innerHeight - notice.offsetHeight - 8))}px`;
+  }
+
+  function toast(message, target) {
+    const notice = element('toast');
+    toastAnchor = target;
     notice.textContent = message;
     notice.hidden = false;
+    positionToast();
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => { notice.hidden = true; }, 2200);
   }
 
-  async function copy(value) {
+  document.addEventListener('scroll', positionToast, true);
+  window.addEventListener('resize', positionToast);
+
+  async function copy(value, target) {
     try {
       await navigator.clipboard.writeText(value);
-      toast(`${value} copied`);
+      toast(`${value} copied`, target);
     } catch {
       const field = document.createElement('textarea');
       field.value = value;
@@ -561,7 +624,7 @@
       try { copied = document.execCommand('copy'); } catch {}
       field.remove();
       focused?.focus({ preventScroll: true });
-      toast(copied ? `${value} copied` : 'Clipboard access is unavailable');
+      toast(copied ? `${value} copied` : 'Clipboard access is unavailable', target);
     }
   }
 
@@ -581,7 +644,7 @@
     const themeColor = document.querySelector('meta[name="theme-color"]');
     let background = state.background;
     const snapping = () => background.snapping !== false;
-    const referenceColor = () => snapping() ? anchorColor() : null;
+    const backgroundReference = () => snapping() ? referenceColor() : null;
     const displayedHex = () => background.night === background.editedAtNight ? background.hex : Chroma.invertLightness(background.hex);
     const displayedColor = () => Chroma.fromHex(displayedHex());
     const wheelLightness = () => {
@@ -601,7 +664,7 @@
       onDragStart: () => beginEdit(backgroundWheel),
       onDragEnd: () => finishEdit(backgroundWheel),
       onPick(color) {
-        const reference = referenceColor();
+        const reference = backgroundReference();
         const step = reference ? Chroma.closestStep(Chroma.lightnessSteps(reference), color.l) : undefined;
         applyBackground(Chroma.toHex(color), step);
       }
@@ -610,7 +673,7 @@
     function renderBackground(requestedLightness) {
       const hex = displayedHex();
       const color = Chroma.fromHex(hex);
-      const reference = referenceColor();
+      const reference = backgroundReference();
       const steps = reference ? Chroma.lightnessSteps(reference) : [];
       const foreground = Chroma.inkFor(hex);
       const root = document.documentElement;
@@ -619,10 +682,15 @@
       root.style.colorScheme = foreground === '#FFFFFF' ? 'dark' : 'light';
       themeColor.content = hex;
       field.value = hex;
-      renderLightness(lightness, output, lightnessTicks, requestedLightness ?? color.l, steps);
+      const source = rangeColor ?? color;
+      const radius = Chroma.radiusOf(source);
+      renderLightness(lightness, output, lightnessTicks, requestedLightness ?? color.l, steps, level => {
+        const sample = Chroma.toHex(Chroma.wheelColor(level, source.h, radius));
+        return reference ? snappedHex(sample, Chroma.closestStep(steps, level)) : sample;
+      });
       snapControl.checked = snapping();
       snapHelp.hidden = !snapping();
-      snapHelp.textContent = reference ? 'New picks follow your locked colors.' : 'Lock a swatch to guide new picks.';
+      snapHelp.textContent = reference ? 'New picks follow this palette’s harmony.' : 'Add a color to guide new picks.';
       nightMode.checked = background.night;
       marker.style.background = hex;
       ColorWheel.positionMarker(marker, color);
@@ -636,9 +704,9 @@
     }
 
     function snappedHex(hex, requestedLightness) {
-      const reference = referenceColor();
+      const reference = backgroundReference();
       if (!reference) return hex;
-      const basis = anchor();
+      const basis = referenceSwatch();
       const related = locked().filter(swatch => swatch.id !== basis.id).map(swatch => swatch.hex);
       const key = [state.mode, basis.hex, ...related].join(',');
       if (matchKey !== key) {
@@ -696,7 +764,7 @@
     });
     lightness.addEventListener('input', () => {
       rangeColor ??= displayedColor();
-      const reference = referenceColor();
+      const reference = backgroundReference();
       const value = Number(lightness.value);
       const shade = reference ? Chroma.lightnessSteps(reference)[value] : value / 100;
       const color = Chroma.wheelColor(shade, rangeColor.h, Chroma.radiusOf(rangeColor));

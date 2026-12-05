@@ -6,13 +6,13 @@
   <meta name="theme-color" content="#FFFFFF">
   <meta name="description" content="Build a color palette with a harmony-guided color wheel and preview it against any background.">
   <title>Chroma — Palette editor</title>
-  <link rel="stylesheet" href="styles.css?v=11">
+  <link rel="stylesheet" href="styles.css?v=13">
   <script defer src="color.js?v=8"></script>
   <script defer src="color-names-data.js?v=14.51.0"></script>
   <script defer src="color-names.js?v=7"></script>
   <script defer src="wheel.js?v=11"></script>
   <script defer src="palette-harmony.js?v=10"></script>
-  <script defer src="palette.js?v=12"></script>
+  <script defer src="palette.js?v=13"></script>
 </head>
 <body>
   <header class="topbar">
@@ -28,6 +28,17 @@
     </div>
   </header>
   <main class="wrap">
+    <div class="harmony-bar">
+      <h2>Harmony</h2>
+      <div class="harmony-list" id="harmonies" role="group" aria-label="Palette harmony">
+        <button type="button" data-mode="wide">Wide</button>
+        <button type="button" data-mode="analogous">Analogous</button>
+        <button type="button" data-mode="complementary">Complementary</button>
+        <button type="button" data-mode="triad">Triadic</button>
+        <button type="button" data-mode="mono">Monochromatic</button>
+      </div>
+      <div id="anchor-slot"></div>
+    </div>
     <section aria-labelledby="palette-title">
       <div class="section-heading">
         <h1 id="palette-title">Palette</h1>
@@ -48,28 +59,17 @@
           <span id="marker" class="marker" aria-hidden="true" hidden></span>
         </div>
         <p id="wheel-help" class="wheel-help"></p>
-      </div>
-      <div class="settings">
-        <h2 id="selected-title"></h2>
-        <div class="hex-field"><label for="hex">HEX</label><input id="hex" spellcheck="false" autocomplete="off" maxlength="7" placeholder="#000000" aria-describedby="value-message"></div>
-        <p id="value-message" class="value-message" hidden></p>
         <div class="range-field">
           <label for="lightness">Lightness</label><output id="lightness-value" for="lightness"></output>
           <input id="lightness" type="range" min="0" max="100" value="68" aria-describedby="lightness-help">
           <div id="lightness-ticks" class="lightness-ticks" aria-hidden="true" hidden></div>
           <p id="lightness-help" class="lightness-help" hidden>Steps follow the anchor’s lightness.</p>
         </div>
-        <div class="harmony-settings">
-          <div class="panel-heading"><h3>Harmony</h3><div id="anchor-slot"></div></div>
-          <div class="harmony-list" id="harmonies" role="group" aria-label="Color harmony">
-            <button type="button" data-mode="wide">Wide</button>
-            <button type="button" data-mode="analogous">Analogous</button>
-            <button type="button" data-mode="complementary">Complementary</button>
-            <button type="button" data-mode="triad">Triadic</button>
-            <button type="button" data-mode="mono">Monochromatic</button>
-          </div>
-          <p id="harmony-help" class="harmony-help"></p>
-        </div>
+      </div>
+      <div class="settings">
+        <h2 id="selected-title"></h2>
+        <div class="hex-field"><label for="hex">HEX</label><input id="hex" spellcheck="false" autocomplete="off" maxlength="7" placeholder="#000000" aria-describedby="value-message"></div>
+        <p id="value-message" class="value-message" hidden></p>
       </div>
     </section>
   </main>
@@ -84,13 +84,13 @@
       <div id="background-guides" class="guides" aria-hidden="true"></div>
       <span id="background-marker" class="marker" aria-hidden="true"></span>
     </div>
-    <div class="hex-field"><label for="background-hex">HEX</label><input id="background-hex" spellcheck="false" autocomplete="off" maxlength="7" aria-describedby="background-message"></div>
-    <p id="background-message" class="value-message" hidden></p>
     <div class="range-field">
       <label for="background-lightness">Lightness</label><output id="background-lightness-value" for="background-lightness"></output>
       <input id="background-lightness" type="range" min="0" max="100" aria-describedby="background-snap-help">
       <div id="background-lightness-ticks" class="lightness-ticks" aria-hidden="true" hidden></div>
     </div>
+    <div class="hex-field"><label for="background-hex">HEX</label><input id="background-hex" spellcheck="false" autocomplete="off" maxlength="7" aria-describedby="background-message"></div>
+    <p id="background-message" class="value-message" hidden></p>
     <label class="background-switch" for="background-snap"><span data-icon="snap"></span> Color snapping <input type="checkbox" id="background-snap" role="switch" checked aria-describedby="background-snap-help"></label>
     <p id="background-snap-help" class="lightness-help" hidden></p>
     <label class="background-switch" for="night-mode"><span data-icon="moon"></span> Night mode <input type="checkbox" id="night-mode" role="switch"></label>

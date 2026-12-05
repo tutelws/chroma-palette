@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f8f8fc">
+  <meta name="description" content="Соберите палитру с цветовым кругом и гармониями OKLCH.">
+  <title>Хрома — студия цвета</title>
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="color.js"></script>
+  <script defer src="palette.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap topbar-inner">
+      <span class="brand"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>хрома<span class="brand-dot">.</span></span>
+      <button class="button copy-all" id="copy-palette" type="button"><span data-icon="copy"></span>Копировать HEX</button>
+    </div>
+  </header>
+  <main class="wrap">
+    <section class="intro" aria-labelledby="title">
+      <h1 id="title">Цветовая палитра</h1>
+      <p>Закрепите любимый цвет и подберите к нему остальные на круге.</p>
+    </section>
+    <section aria-labelledby="palette-title" class="palette-section">
+      <div class="section-heading"><h2 id="palette-title">Образцы<span id="count" class="count"></span></h2><button class="button add" id="add" type="button"><span data-icon="plus"></span>Добавить цвет</button></div>
+      <div class="swatches" id="swatches"></div>
+    </section>
+    <section class="editor" aria-labelledby="editor-title">
+      <div class="wheel-pane">
+        <div class="panel-heading"><h2 id="editor-title">Цветовой круг</h2><span class="tag" id="mode">Свободный выбор</span></div>
+        <div class="wheel-stage" id="wheel-stage">
+          <canvas id="wheel" width="360" height="360" tabindex="0" role="application" aria-label="Цветовой круг. Стрелки влево и вправо меняют оттенок, вверх и вниз — насыщенность." aria-describedby="wheel-help"></canvas>
+          <div id="guides" class="guides" aria-hidden="true"></div>
+          <span id="intent" class="intent" aria-hidden="true" hidden></span>
+          <span id="marker" class="marker" aria-hidden="true" hidden></span>
+        </div>
+        <p id="wheel-help" class="wheel-help">Нажмите на круг или перетащите точку</p>
+      </div>
+      <div class="settings">
+        <div class="panel-heading"><h2 id="selected-title">Выбранный образец</h2></div>
+        <div class="value-row">
+          <span class="value-chip" id="value-chip" aria-hidden="true"></span>
+          <div class="value-field"><label for="hex">HEX</label><input id="hex" spellcheck="false" autocomplete="off" maxlength="7" placeholder="#000000" aria-describedby="value-message"></div>
+          <button class="icon-button field-copy" id="copy-color" type="button" aria-label="Копировать цвет" title="Копировать цвет"><span data-icon="copy"></span></button>
+        </div>
+        <p id="value-message" class="value-message" hidden></p>
+        <div class="range-field"><label for="lightness">Светлота</label><output id="lightness-value" for="lightness"></output><input id="lightness" type="range" min="0" max="100" value="68"></div>
+        <div class="harmony-settings">
+          <div class="harmony-heading"><h3>Гармония</h3><div id="anchor-slot"></div></div>
+          <div class="harmony-list" id="harmonies" role="group" aria-label="Цветовая гармония">
+            <button type="button" data-mode="analogous">Аналоговая</button>
+            <button type="button" data-mode="complementary">Комплементарная</button>
+            <button type="button" data-mode="triad">Триада</button>
+            <button type="button" data-mode="mono">Монохромная</button>
+          </div>
+          <p id="harmony-help" class="harmony-help"></p>
+        </div>
+      </div>
+    </section>
+  </main>
+  <div id="toast" class="toast" role="status" hidden></div>
+</body>
+</html>

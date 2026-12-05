@@ -1,0 +1,91 @@
+const Chroma = (() => {
+  const turns = { analogous: [-30, 0, 30], complementary: [0, 180], triad: [0, 120, 240], mono: [0] };
+  const tau = Math.PI * 2;
+  const clamp = (value, min = 0, max = 1) => Math.min(max, Math.max(min, value));
+  const wrap = angle => ((angle % 360) + 360) % 360;
+  const toLinear = value => value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4;
+  const toSrgb = value => value <= .0031308 ? 12.92 * value : 1.055 * value ** (1 / 2.4) - .055;
+
+  function fromHex(hex) {
+    const [r, g, b] = hex.slice(1).match(/../g).map(channel => toLinear(parseInt(channel, 16) / 255));
+    const l = Math.cbrt(.4122214708 * r + .5363325363 * g + .0514459929 * b);
+    const m = Math.cbrt(.2119034982 * r + .6806995451 * g + .1073969566 * b);
+    const s = Math.cbrt(.0883024619 * r + .2817188376 * g + .6299787005 * b);
+    const light = .2104542553 * l + .793617785 * m - .0040720468 * s;
+    const a = 1.9779984951 * l - 2.428592205 * m + .4505937099 * s;
+    const z = .0259040371 * l + .7827717662 * m - .808675766 * s;
+    return { l: clamp(light), c: Math.hypot(a, z), h: wrap(Math.atan2(z, a) / tau * 360) };
+  }
+
+  function linearRgb(light, chroma, hue) {
+    const angle = hue * tau / 360;
+    const a = chroma * Math.cos(angle);
+    const b = chroma * Math.sin(angle);
+    const l = (light + .3963377774 * a + .2158037573 * b) ** 3;
+    const m = (light - .1055613458 * a - .0638541728 * b) ** 3;
+    const s = (light - .0894841775 * a - 1.291485548 * b) ** 3;
+    return [
+      4.0767416621 * l - 3.3077115913 * m + .2309699292 * s,
+      -1.2684380046 * l + 2.6097574011 * m - .3413193965 * s,
+      -.0041960863 * l - .7034186147 * m + 1.707614701 * s
+    ];
+  }
+
+  function maxChroma(light, hue) {
+    let inside = 0;
+    let outside = .45;
+    for (let step = 0; step < 15; step += 1) {
+      const c = (inside + outside) / 2;
+      const fits = linearRgb(light, c, hue).every(channel => channel >= 0 && channel <= 1);
+      if (fits) inside = c;
+      else outside = c;
+    }
+    return inside;
+  }
+
+  function toRgb({ l, c, h }) {
+    return linearRgb(l, c, h).map(value => Math.round(255 * clamp(toSrgb(value))));
+  }
+
+  function toHex(color) {
+    return '#' + toRgb(color).map(channel => channel.toString(16).padStart(2, '0')).join('').toUpperCase();
+  }
+
+  function wheelColor(light, hue, radius) {
+    return { l: light, c: maxChroma(light, hue) * radius, h: wrap(hue) };
+  }
+
+  function radiusOf(color) {
+    return clamp(color.c / (maxChroma(color.l, color.h) || 1));
+  }
+
+  function angles(mode, anchor) {
+    // An achromatic reference has no meaningful hue.
+    return anchor.c < .004 ? [] : turns[mode].map(turn => wrap(anchor.h + turn));
+  }
+
+  function quantize(color, mode, anchor) {
+    if (!anchor) return color;
+    const hues = angles(mode, anchor);
+    if (!hues.length || color.c < .004) return { ...color, c: 0 };
+
+    const hue = hues.reduce((closest, option) => {
+      const distance = option => Math.abs(wrap(option - color.h + 180) - 180);
+      return distance(option) < distance(closest) ? option : closest;
+    });
+    const steps = [0, .14, .26, .38, .50, .62, .74, .86, 1];
+    const wanted = radiusOf(color);
+    const radius = steps.reduce((closest, step) => Math.abs(step - wanted) < Math.abs(closest - wanted) ? step : closest);
+    return wheelColor(color.l, hue, radius);
+  }
+
+  function inkFor(hex) {
+    const channels = hex.slice(1).match(/../g).map(channel => toLinear(parseInt(channel, 16) / 255));
+    const luminance = channels[0] * .2126 + channels[1] * .7152 + channels[2] * .0722;
+    return luminance > .179 ? '#151328' : '#FFFFFF';
+  }
+
+  return { turns, tau, clamp, wrap, fromHex, maxChroma, toRgb, toHex, wheelColor, radiusOf, angles, quantize, inkFor };
+})();
+
+if (typeof module !== 'undefined') module.exports = Chroma;

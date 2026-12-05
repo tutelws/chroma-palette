@@ -174,10 +174,10 @@ canvas[aria-disabled='true'] { cursor: default; }
 }
 .background-wheel { width: min(100%, 160px); margin-block: 9px; }
 .background-panel .hex-field { margin-top: 8px; }
-.night-control { display: flex; align-items: center; gap: 7px; min-height: 38px; margin-top: 7px; border-top: 1px solid var(--faint-line); font-size: .875rem; font-weight: 600; cursor: pointer; }
-.night-control input { appearance: none; position: relative; width: 32px; height: 18px; margin: 0 0 0 auto; border: 1px solid currentColor; border-radius: 10px; background: transparent; color: inherit; cursor: pointer; }
-.night-control input::after { content: ''; position: absolute; inset: 3px auto 3px 3px; aspect-ratio: 1; border: 1px solid currentColor; border-radius: 50%; }
-.night-control input:checked::after { inset-inline: auto 3px; box-shadow: inset 0 0 0 2px currentColor; }
+.background-switch { display: flex; align-items: center; gap: 7px; min-height: 38px; margin-top: 7px; border-top: 1px solid var(--faint-line); font-size: .875rem; font-weight: 600; cursor: pointer; }
+.background-switch input { appearance: none; position: relative; width: 32px; height: 18px; margin: 0 0 0 auto; border: 1px solid currentColor; border-radius: 10px; background: transparent; color: inherit; cursor: pointer; }
+.background-switch input::after { content: ''; position: absolute; inset: 3px auto 3px 3px; aspect-ratio: 1; border: 1px solid currentColor; border-radius: 50%; }
+.background-switch input:checked::after { inset-inline: auto 3px; box-shadow: inset 0 0 0 2px currentColor; }
 .toast { position: fixed; z-index: 1; right: var(--gutter); bottom: 16px; border: 1px solid currentColor; border-radius: 5px; background: var(--background); color: var(--foreground); padding: 9px 12px; font-size: .875rem; }
 
 @media (max-width: 640px) {

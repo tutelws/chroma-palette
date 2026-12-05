@@ -10,7 +10,8 @@
     wordmark: '<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18m0-18a9 9 0 0 0 0 18M3 12h18"/>',
     background: '<rect x="3.5" y="3.5" width="17" height="17" rx="3"/><path d="m4.5 19.5 15-15"/>',
     moon: '<path d="M20.8 13A8.9 8.9 0 0 1 11 3.2a9 9 0 1 0 9.8 9.8Z"/>',
-    dice: '<rect x="3.5" y="3.5" width="17" height="17" rx="4"/><circle cx="8" cy="8" r="1.1" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.1" fill="currentColor" stroke="none"/><circle cx="16" cy="16" r="1.1" fill="currentColor" stroke="none"/>'
+    dice: '<rect x="3.5" y="3.5" width="17" height="17" rx="4"/><circle cx="8" cy="8" r="1.1" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.1" fill="currentColor" stroke="none"/><circle cx="16" cy="16" r="1.1" fill="currentColor" stroke="none"/>',
+    snap: '<path d="M5 5v7a7 7 0 0 0 14 0V5h-4v7a3 3 0 0 1-6 0V5ZM5 8h4m6 0h4"/>'
   };
   const element = id => document.getElementById(id);
   const icon = name => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[name]}</svg>`;
@@ -19,7 +20,7 @@
   const storageKey = 'chroma-palette-v1';
   const paletteVersion = 2;
   const defaultMode = 'wide';
-  const defaultBackground = () => ({ hex: '#FFFFFF', night: false, editedAtNight: false });
+  const defaultBackground = () => ({ hex: '#FFFFFF', night: false, editedAtNight: false, snapping: true });
   const initial = () => ({
     swatches: ['#A98AF2', '#F19B93', '#818DEB'].map((hex, index) => ({ id: index + 1, hex, input: hex, locked: false })),
     activeId: 1, anchorId: null, mode: defaultMode, nextId: 4, version: paletteVersion, background: defaultBackground()
@@ -67,7 +68,6 @@
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   let rawPoint = null;
   let shade = .68;
-  let guideKey;
   let anchorKey;
   let rangeSource;
   let toastTimer;
@@ -203,6 +203,18 @@
     });
   }
 
+  function renderGuides(container, hues) {
+    const key = hues.join(',');
+    if (container.dataset.hues === key) return;
+    container.dataset.hues = key;
+    container.replaceChildren(...hues.map(hue => {
+      const ray = document.createElement('span');
+      ray.className = 'guide';
+      ray.style.transform = `rotate(${hue}deg)`;
+      return ray;
+    }));
+  }
+
   function renderWheel(reference, color, readOnly) {
     picker.draw();
     wheel.setAttribute('aria-disabled', readOnly);
@@ -212,17 +224,7 @@
     if (readOnly) help = 'Unlock this swatch to edit its color.';
     else if (reference) help = reference.c < .004 ? 'Adjust lightness to pick a shade of gray.' : 'The guides show where colors snap.';
     element('wheel-help').textContent = help;
-    const hues = reference ? Chroma.angles(state.mode, reference) : [];
-    const key = readOnly ? '' : hues.join(',');
-    if (key !== guideKey) {
-      guideKey = key;
-      guides.replaceChildren(...(readOnly ? [] : hues.map(hue => {
-        const ray = document.createElement('span');
-        ray.className = 'guide';
-        ray.style.transform = `rotate(${hue}deg)`;
-        return ray;
-      })));
-    }
+    renderGuides(guides, reference && !readOnly ? Chroma.angles(state.mode, reference) : []);
     ColorWheel.positionMarker(marker, color);
     if (color) marker.style.background = active().hex;
     ColorWheel.positionMarker(intent, reference && rawPoint && !readOnly ? rawPoint : null);
@@ -272,6 +274,18 @@
     harmonyButtons.forEach(button => button.setAttribute('aria-pressed', button.dataset.mode === state.mode));
   }
 
+  function renderLightness(slider, output, marks, shade, steps) {
+    const percentage = `${Math.round(shade * 100)}%`;
+    slider.max = steps.length ? steps.length - 1 : 100;
+    slider.value = steps.length ? steps.indexOf(Chroma.closestStep(steps, shade)) : Math.round(shade * 100);
+    slider.setAttribute('aria-valuetext', percentage);
+    output.textContent = percentage;
+    marks.hidden = !steps.length;
+    if (marks.childElementCount !== steps.length) {
+      marks.replaceChildren(...steps.map(() => document.createElement('span')));
+    }
+  }
+
   function render() {
     const swatch = active();
     const color = swatch.hex ? Chroma.fromHex(swatch.hex) : null;
@@ -284,15 +298,8 @@
     hexField.value = swatch.hex ?? '';
     hexField.disabled = swatch.locked;
     range.disabled = swatch.locked;
-    const percentage = `${Math.round(shade * 100)}%`;
-    range.max = steps.length ? steps.length - 1 : 100;
-    range.value = steps.length ? steps.indexOf(Chroma.closestStep(steps, shade)) : Math.round(shade * 100);
-    range.setAttribute('aria-valuetext', percentage);
-    element('lightness-value').textContent = percentage;
-    ticks.hidden = lightnessHelp.hidden = !steps.length;
-    if (ticks.childElementCount !== steps.length) {
-      ticks.replaceChildren(...steps.map(() => document.createElement('span')));
-    }
+    renderLightness(range, element('lightness-value'), ticks, shade, steps);
+    lightnessHelp.hidden = !steps.length;
     selectedTitle.textContent = cards.get(swatch.id).caption.textContent || 'Empty swatch';
     selectedTitle.style.setProperty('--title-fill', swatch.hex ?? 'transparent');
     selectedTitle.style.setProperty('--title-ink', swatch.hex ? Chroma.inkFor(swatch.hex) : 'var(--foreground)');
@@ -443,10 +450,16 @@
     const message = element('background-message');
     const lightness = element('background-lightness');
     const output = element('background-lightness-value');
+    const lightnessTicks = element('background-lightness-ticks');
     const marker = element('background-marker');
+    const backgroundGuides = element('background-guides');
+    const snapControl = element('background-snap');
+    const snapHelp = element('background-snap-help');
     const nightMode = element('night-mode');
     const themeColor = document.querySelector('meta[name="theme-color"]');
     const background = state.background;
+    const snapping = () => background.snapping !== false;
+    const referenceColor = () => snapping() ? anchorColor() : null;
     const displayedHex = () => background.night === background.editedAtNight ? background.hex : Chroma.invertLightness(background.hex);
     const displayedColor = () => Chroma.fromHex(displayedHex());
     const wheelLightness = () => {
@@ -456,17 +469,25 @@
       return l;
     };
     let rangeColor;
+    let matchKey;
+    let matchBackground;
 
     const backgroundPicker = ColorWheel.attach(element('background-wheel'), {
       getLightness: wheelLightness,
       getPreviewLightness: () => .69,
       getColor: displayedColor,
-      onPick(color) { applyBackground(Chroma.toHex(color)); }
+      onPick(color) {
+        const reference = referenceColor();
+        const step = reference ? Chroma.closestStep(Chroma.lightnessSteps(reference), color.l) : undefined;
+        applyBackground(Chroma.toHex(color), step);
+      }
     });
 
     function renderBackground(requestedLightness) {
       const hex = displayedHex();
       const color = Chroma.fromHex(hex);
+      const reference = referenceColor();
+      const steps = reference ? Chroma.lightnessSteps(reference) : [];
       const foreground = Chroma.inkFor(hex);
       const root = document.documentElement;
       root.style.setProperty('--background', hex);
@@ -474,11 +495,14 @@
       root.style.colorScheme = foreground === '#FFFFFF' ? 'dark' : 'light';
       themeColor.content = hex;
       field.value = hex;
-      lightness.value = requestedLightness ?? Math.round(color.l * 100);
-      output.textContent = `${lightness.value}%`;
+      renderLightness(lightness, output, lightnessTicks, requestedLightness ?? color.l, steps);
+      snapControl.checked = snapping();
+      snapHelp.hidden = !snapping();
+      snapHelp.textContent = reference ? 'New picks follow your locked colors.' : 'Lock a swatch to guide new picks.';
       nightMode.checked = background.night;
       marker.style.background = hex;
       ColorWheel.positionMarker(marker, color);
+      renderGuides(backgroundGuides, reference ? Chroma.angles(state.mode, reference) : []);
       if (panel.matches(':popover-open')) backgroundPicker.draw();
     }
 
@@ -489,7 +513,19 @@
 
     function applyBackground(hex, requestedLightness) {
       clearBackgroundError();
-      background.hex = hex;
+      const reference = referenceColor();
+      if (reference) {
+        const basis = anchor();
+        const related = locked().filter(swatch => swatch.id !== basis.id).map(swatch => swatch.hex);
+        const key = [state.mode, basis.hex, ...related].join(',');
+        if (matchKey !== key) {
+          matchKey = key;
+          matchBackground = PaletteHarmony.createMatcher(state.mode, reference, related);
+        }
+        background.hex = matchBackground(hex, requestedLightness);
+      } else {
+        background.hex = hex;
+      }
       background.editedAtNight = background.night;
       background.custom = true;
       renderBackground(requestedLightness);
@@ -524,12 +560,22 @@
     });
     lightness.addEventListener('input', () => {
       rangeColor ??= displayedColor();
+      const reference = referenceColor();
       const value = Number(lightness.value);
-      const color = Chroma.wheelColor(value / 100, rangeColor.h, Chroma.radiusOf(rangeColor));
+      const shade = reference ? Chroma.lightnessSteps(reference)[value] : value / 100;
+      const color = Chroma.wheelColor(shade, rangeColor.h, Chroma.radiusOf(rangeColor));
       backgroundPicker.reset();
-      applyBackground(Chroma.toHex(color), value);
+      applyBackground(Chroma.toHex(color), shade);
     });
     lightness.addEventListener('change', () => { rangeColor = null; renderBackground(); });
+    snapControl.addEventListener('change', () => {
+      background.snapping = snapControl.checked;
+      rangeColor = null;
+      clearBackgroundError();
+      backgroundPicker.reset();
+      renderBackground();
+      save();
+    });
     nightMode.addEventListener('change', () => {
       background.night = nightMode.checked;
       backgroundPicker.reset();
@@ -538,7 +584,7 @@
       save();
     });
     panel.addEventListener('toggle', event => {
-      if (event.newState === 'open') backgroundPicker.draw();
+      if (event.newState === 'open') renderBackground();
       else { clearBackgroundError(); field.value = displayedHex(); }
     });
     renderBackground();

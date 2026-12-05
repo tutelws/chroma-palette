@@ -2,6 +2,12 @@ const PaletteHarmony = (() => {
   const labOf = hex => Chroma.toLab(Chroma.fromHex(hex));
   const distanceSquared = (a, b) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2;
   const angleDistance = (a, b) => Math.abs(Chroma.wrap(a - b + 180) - 180);
+  const referenceHues = (mode, colors) => colors.map(hex => Chroma.angles(mode, Chroma.fromHex(hex))).filter(hues => hues.length);
+
+  function hueMismatch(color, references) {
+    if (!color.radius || !references.length) return 0;
+    return references.reduce((total, hues) => total + Math.min(...hues.map(hue => angleDistance(hue, color.h))), 0) / references.length;
+  }
 
   function candidates(mode, anchor) {
     const hues = Chroma.angles(mode, anchor);
@@ -22,20 +28,30 @@ const PaletteHarmony = (() => {
     return [...unique.values()];
   }
 
-  function match(colors, mode, anchor) {
-    const palette = candidates(mode, anchor);
-    return colors.map(hex => {
+  function createMatcher(mode, anchor, related = []) {
+    const references = referenceHues(mode, related);
+    const palette = candidates(mode, anchor).map(color => ({
+      color,
+      penalty: .006 * Math.min(1, hueMismatch(color, references) / 75)
+    }));
+    return (hex, lightness) => {
       const lab = labOf(hex);
-      let closest = palette[0];
+      let closest;
       let distance = Infinity;
-      for (const option of palette) {
-        const delta = distanceSquared(lab, option.lab);
+      for (const { color, penalty } of palette) {
+        if (lightness !== undefined && color.l !== lightness) continue;
+        const delta = distanceSquared(lab, color.lab) + penalty;
         if (delta >= distance) continue;
-        closest = option;
+        closest = color;
         distance = delta;
       }
-      return closest.hex;
-    });
+      return closest?.hex ?? hex;
+    };
+  }
+
+  function match(colors, mode, anchor) {
+    const closest = createMatcher(mode, anchor);
+    return colors.map(hex => closest(hex));
   }
 
   function generate(previousColors, mode, { anchorHex, related = [], random = Math.random } = {}) {
@@ -53,20 +69,17 @@ const PaletteHarmony = (() => {
 
     const anchor = Chroma.fromHex(anchorHex);
     const otherColors = [...new Set(related)].filter(hex => hex !== anchorHex);
-    const references = otherColors.map(hex => Chroma.angles(mode, Chroma.fromHex(hex))).filter(hues => hues.length);
+    const references = referenceHues(mode, otherColors);
     const existing = [anchorHex, ...otherColors];
     const used = new Set(existing);
     const existingLab = existing.map(labOf);
     const all = candidates(mode, anchor);
     const usable = all.filter(({ l, radius }) => l >= .23 && l <= .955 && (radius === 0 || radius >= .38));
     const pool = (usable.length ? usable : all).map(color => {
-      const mismatch = color.radius && references.length ? references.reduce((total, hues) => {
-        return total + Math.min(...hues.map(hue => angleDistance(hue, color.h)));
-      }, 0) / references.length : 0;
       return {
         color,
         separation: Math.min(...existingLab.map(lab => distanceSquared(lab, color.lab))),
-        affinity: -.19 * Math.min(1, mismatch / 75)
+        affinity: -.19 * Math.min(1, hueMismatch(color, references) / 75)
       };
     });
 
@@ -90,5 +103,5 @@ const PaletteHarmony = (() => {
     return result;
   }
 
-  return { match, generate };
+  return { match, generate, createMatcher };
 })();

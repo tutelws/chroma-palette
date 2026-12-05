@@ -6,13 +6,13 @@
   <meta name="theme-color" content="#FFFFFF">
   <meta name="description" content="Build a color palette with a harmony-guided color wheel and preview it against any background.">
   <title>Chroma — Palette editor</title>
-  <link rel="stylesheet" href="styles.css?v=9">
+  <link rel="stylesheet" href="styles.css?v=10">
   <script defer src="color.js?v=8"></script>
   <script defer src="color-names-data.js?v=14.51.0"></script>
   <script defer src="color-names.js?v=7"></script>
   <script defer src="wheel.js?v=3"></script>
-  <script defer src="palette-harmony.js?v=8"></script>
-  <script defer src="palette.js?v=9"></script>
+  <script defer src="palette-harmony.js?v=10"></script>
+  <script defer src="palette.js?v=10"></script>
 </head>
 <body>
   <header class="topbar">
@@ -75,12 +75,19 @@
     </div>
     <div class="wheel-stage background-wheel">
       <canvas id="background-wheel" width="300" height="300" tabindex="0" role="application" aria-label="Background color wheel. Left and right adjust hue. Up and down adjust saturation."></canvas>
+      <div id="background-guides" class="guides" aria-hidden="true"></div>
       <span id="background-marker" class="marker" aria-hidden="true"></span>
     </div>
     <div class="hex-field"><label for="background-hex">HEX</label><input id="background-hex" spellcheck="false" autocomplete="off" maxlength="7" aria-describedby="background-message"></div>
     <p id="background-message" class="value-message" hidden></p>
-    <div class="range-field"><label for="background-lightness">Lightness</label><output id="background-lightness-value" for="background-lightness"></output><input id="background-lightness" type="range" min="0" max="100"></div>
-    <label class="night-control" for="night-mode"><span data-icon="moon"></span> Night mode <input type="checkbox" id="night-mode" role="switch"></label>
+    <div class="range-field">
+      <label for="background-lightness">Lightness</label><output id="background-lightness-value" for="background-lightness"></output>
+      <input id="background-lightness" type="range" min="0" max="100" aria-describedby="background-snap-help">
+      <div id="background-lightness-ticks" class="lightness-ticks" aria-hidden="true" hidden></div>
+    </div>
+    <label class="background-switch" for="background-snap"><span data-icon="snap"></span> Color snapping <input type="checkbox" id="background-snap" role="switch" checked aria-describedby="background-snap-help"></label>
+    <p id="background-snap-help" class="lightness-help" hidden></p>
+    <label class="background-switch" for="night-mode"><span data-icon="moon"></span> Night mode <input type="checkbox" id="night-mode" role="switch"></label>
   </div>
 
   <div id="toast" class="toast" role="status" hidden></div>

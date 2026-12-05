@@ -62,6 +62,8 @@ h3 { font-size: .95rem; font-weight: 650; }
 }
 .swatch {
   --ink: var(--foreground);
+  --corner-inset: 7px;
+  --corner-control-size: 28px;
   position: relative;
   flex: 1 0 var(--swatch-basis);
   margin-inline: calc(var(--swatch-gap) / 2);
@@ -80,9 +82,22 @@ h3 { font-size: .95rem; font-weight: 650; }
 .swatch-select { position: absolute; inset: 0; width: 100%; padding: 0; border: 0; border-radius: inherit; background: transparent; }
 .swatch-select:focus-visible { outline: none; }
 .swatch-meta { position: absolute; display: flex; align-items: center; justify-content: space-between; gap: 1px; inset: auto 12px 10px; pointer-events: none; }
-.swatch-meta::before { content: ''; position: absolute; left: 0; bottom: calc(100% + 4px); width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: 0; transition: opacity 150ms ease; }
-.swatch.active .swatch-meta::before, .swatch:has(.swatch-select:focus-visible) .swatch-meta::before { opacity: 1; }
-.swatch:has(.swatch-select:focus-visible) .swatch-meta::before { outline: 1px solid currentColor; outline-offset: 2px; }
+.swatch::after {
+  content: '';
+  position: absolute;
+  inset-block-start: calc(var(--corner-inset) + var(--corner-control-size) / 2);
+  inset-inline-start: calc(var(--corner-inset) + var(--corner-control-size) / 2);
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  transform: translate(-50%, -50%);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 150ms ease;
+}
+.swatch.active::after, .swatch:has(.swatch-select:focus-visible)::after { opacity: 1; }
+.swatch:has(.swatch-select:focus-visible)::after { outline: 1px solid currentColor; outline-offset: 2px; }
 .swatch-name { display: grid; min-width: 0; }
 .swatch-copy { display: inline-flex; align-items: center; gap: 4px; pointer-events: auto; padding: 3px 3px 3px 0; text-align: left; color: inherit; border: 0; background: transparent; }
 .swatch-copy svg { width: 14px; height: 14px; }
@@ -98,11 +113,7 @@ h3 { font-size: .95rem; font-weight: 650; }
 .swatch .icon-button svg { width: 15px; height: 15px; }
 .swatch .pin { pointer-events: auto; }
 .swatch .pin[aria-pressed='true'] { border-color: color-mix(in srgb, currentColor 44%, transparent); }
-.swatch .remove { position: absolute; top: 7px; right: 7px; }
-.swatch .remove:disabled { visibility: hidden; }
-@media (hover: hover) {
-  .swatch:not(.active):not(:hover):not(:focus-within) .remove { opacity: 0; }
-}
+.swatch .remove { position: absolute; inset: var(--corner-inset) var(--corner-inset) auto auto; width: var(--corner-control-size); height: var(--corner-control-size); }
 
 .editor { display: grid; grid-template-columns: 1fr 1fr; gap: clamp(26px, 5vw, 80px); margin: clamp(24px, 3.6vw, 54px) auto 0; width: min(980px, 100%); }
 .wheel-pane, .settings { min-width: 0; }

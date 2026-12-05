@@ -21,6 +21,9 @@ button:disabled, input:disabled { cursor: default; opacity: .55; }
 .topbar { border-bottom: 1px solid var(--faint-line); }
 .topbar-inner, .section-heading, .panel-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .topbar-inner { min-height: 67px; }
+.topbar-actions, .history-actions { display: flex; align-items: center; gap: 6px; }
+.topbar-actions { gap: 10px; }
+.button.history-button { width: 34px; min-height: 34px; padding: 0; }
 .brand { display: inline-flex; align-items: center; gap: 9px; font-size: 1.35rem; line-height: 1; font-weight: 750; letter-spacing: -.06em; }
 [data-icon] { display: inline-grid; place-items: center; flex: 0 0 auto; }
 [data-icon] svg { width: 17px; height: 17px; }
@@ -182,6 +185,8 @@ canvas[aria-disabled='true'] { cursor: default; }
 
 @media (max-width: 640px) {
   .topbar-inner { min-height: 57px; }
+  .topbar-actions, .history-actions { gap: 4px; }
+  .button.history-button { width: 29px; }
   .section-heading { padding-block: 15px 11px; }
   .swatches { --swatch-basis: 126px; }
   .swatch { height: clamp(205px, 38vh, 350px); }

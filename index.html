@@ -6,19 +6,25 @@
   <meta name="theme-color" content="#FFFFFF">
   <meta name="description" content="Build a color palette with a harmony-guided color wheel and preview it against any background.">
   <title>Chroma — Palette editor</title>
-  <link rel="stylesheet" href="styles.css?v=10">
+  <link rel="stylesheet" href="styles.css?v=11">
   <script defer src="color.js?v=8"></script>
   <script defer src="color-names-data.js?v=14.51.0"></script>
   <script defer src="color-names.js?v=7"></script>
-  <script defer src="wheel.js?v=3"></script>
+  <script defer src="wheel.js?v=11"></script>
   <script defer src="palette-harmony.js?v=10"></script>
-  <script defer src="palette.js?v=10"></script>
+  <script defer src="palette.js?v=11"></script>
 </head>
 <body>
   <header class="topbar">
     <div class="wrap topbar-inner">
       <span class="brand"><span class="brand-mark" data-icon="wordmark" aria-hidden="true"></span>Chroma</span>
-      <button class="button" id="background-button" type="button" popovertarget="background-panel"><span data-icon="background"></span> Background</button>
+      <div class="topbar-actions">
+        <div class="history-actions" role="group" aria-label="Edit history">
+          <button class="button history-button" id="undo" type="button" title="Undo" aria-label="Undo" aria-keyshortcuts="Control+Z Meta+Z" disabled><span data-icon="undo"></span></button>
+          <button class="button history-button" id="redo" type="button" title="Redo" aria-label="Redo" aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z Control+Y" disabled><span data-icon="redo"></span></button>
+        </div>
+        <button class="button" id="background-button" type="button" popovertarget="background-panel"><span data-icon="background"></span> Background</button>
+      </div>
     </div>
   </header>
   <main class="wrap">

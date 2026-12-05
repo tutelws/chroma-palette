@@ -10,7 +10,7 @@ const ColorWheel = (() => {
     node.style.top = (50 + radius * Math.sin(angle)) + '%';
   }
 
-  function attach(canvas, { getLightness, getColor, onPick, onReset, getPreviewLightness = getLightness }) {
+  function attach(canvas, { getLightness, getColor, onPick, onReset, onDragStart, onDragEnd, getPreviewLightness = getLightness }) {
     const context = canvas.getContext('2d');
     let pointerId = null;
     let lastPoint = null;
@@ -65,10 +65,15 @@ const ColorWheel = (() => {
       if (event.button !== 0 || pointerId !== null || canvas.getAttribute('aria-disabled') === 'true') return;
       pointerId = event.pointerId;
       canvas.setPointerCapture(pointerId);
+      onDragStart?.();
       pickFromPointer(event);
     });
     canvas.addEventListener('pointermove', event => { if (event.pointerId === pointerId) pickFromPointer(event); });
-    canvas.addEventListener('lostpointercapture', () => { pointerId = null; reset(); });
+    canvas.addEventListener('lostpointercapture', () => {
+      pointerId = null;
+      reset();
+      onDragEnd?.();
+    });
     canvas.addEventListener('blur', reset);
     canvas.addEventListener('keydown', event => {
       const delta = keys[event.key];

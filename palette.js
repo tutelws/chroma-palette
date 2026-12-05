@@ -11,7 +11,9 @@
     background: '<rect x="3.5" y="3.5" width="17" height="17" rx="3"/><path d="m4.5 19.5 15-15"/>',
     moon: '<path d="M20.8 13A8.9 8.9 0 0 1 11 3.2a9 9 0 1 0 9.8 9.8Z"/>',
     dice: '<rect x="3.5" y="3.5" width="17" height="17" rx="4"/><circle cx="8" cy="8" r="1.1" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.1" fill="currentColor" stroke="none"/><circle cx="16" cy="16" r="1.1" fill="currentColor" stroke="none"/>',
-    snap: '<path d="M5 5v7a7 7 0 0 0 14 0V5h-4v7a3 3 0 0 1-6 0V5ZM5 8h4m6 0h4"/>'
+    snap: '<path d="M5 5v7a7 7 0 0 0 14 0V5h-4v7a3 3 0 0 1-6 0V5ZM5 8h4m6 0h4"/>',
+    undo: '<path d="M9 5l-5 5 5 5m-5-5h10a5 5 0 0 1 0 10h-2"/>',
+    redo: '<path d="M15 5l5 5-5 5m5-5H10a5 5 0 0 0 0 10h2"/>'
   };
   const element = id => document.getElementById(id);
   const icon = name => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[name]}</svg>`;
@@ -46,12 +48,21 @@
   }
 
   const state = restore();
+  const historyLimit = 100;
+  const storedHistory = state.history;
+  delete state.history;
+  const prior = readHistory(storedHistory?.prior);
+  const later = readHistory(storedHistory?.later);
+  let committed = revision();
+  let editSource = null;
   const active = () => state.swatches.find(swatch => swatch.id === state.activeId);
   const locked = () => state.swatches.filter(swatch => swatch.locked);
   const anchor = () => locked().find(swatch => swatch.id === state.anchorId) ?? locked()[0];
   const anchorColor = () => anchor() ? Chroma.fromHex(anchor().hex) : null;
   const swatches = element('swatches');
   const randomizeButton = element('randomize');
+  const undoButton = element('undo');
+  const redoButton = element('redo');
   const wheel = element('wheel');
   const hexField = element('hex');
   const selectedTitle = element('selected-title');
@@ -74,17 +85,99 @@
   const picker = ColorWheel.attach(wheel, {
     getLightness: () => shade,
     getColor: () => active().hex ? Chroma.fromHex(active().hex) : null,
+    onDragStart: () => beginEdit(wheel),
+    onDragEnd: () => finishEdit(wheel),
     onPick(color) { rawPoint = color; applyColor(color); },
     onReset() { rawPoint = null; intent.hidden = true; }
   });
 
+  function revision() {
+    const { swatches, anchorId, mode, nextId, background, activeId } = state;
+    return { activeId, contents: JSON.stringify({ swatches, anchorId, mode, nextId, background }) };
+  }
+
+  function readHistory(stack) {
+    if (!Array.isArray(stack)) return [];
+    return stack.slice(-historyLimit).filter(entry => {
+      try {
+        const saved = JSON.parse(entry.contents);
+        return saved.swatches.some(swatch => swatch.id === entry.activeId) && Object.hasOwn(Chroma.turns, saved.mode) && isHex(saved.background?.hex);
+      } catch { return false; }
+    });
+  }
+
+  function pushRevision(stack, entry) {
+    stack.push(entry);
+    if (stack.length > historyLimit) stack.shift();
+  }
+
   function save() {
-    try { localStorage.setItem(storageKey, JSON.stringify(state)); } catch {}
+    if (editSource) return;
+    const next = revision();
+    if (next.contents !== committed.contents) {
+      pushRevision(prior, committed);
+      later.length = 0;
+    }
+    committed = next;
+    undoButton.disabled = prior.length === 0;
+    redoButton.disabled = later.length === 0;
+    try {
+      localStorage.setItem(storageKey, JSON.stringify({ ...state, history: { prior, later } }));
+    } catch {
+      try { localStorage.setItem(storageKey, JSON.stringify(state)); } catch {}
+    }
+  }
+
+  function beginEdit(source) {
+    if (editSource === source) return;
+    finishEdit();
+    editSource = source;
+  }
+
+  function finishEdit(source) {
+    if (!editSource || (source && source !== editSource)) return;
+    editSource = null;
+    save();
+  }
+
+  function groupSlider(slider) {
+    slider.addEventListener('pointerdown', event => {
+      if (event.button === 0 && !slider.disabled) beginEdit(slider);
+    });
+    slider.addEventListener('change', () => finishEdit(slider));
+    slider.addEventListener('blur', () => finishEdit(slider));
+  }
+
+  function restoreRevision(from, to) {
+    finishEdit();
+    const target = from.pop();
+    if (!target) return;
+    pushRevision(to, committed);
+    committed = target;
+    Object.assign(state, JSON.parse(target.contents), { activeId: target.activeId });
+
+    const restoredIds = new Set(state.swatches.map(swatch => swatch.id));
+    swatches.querySelectorAll('.is-collapsed[inert]').forEach(card => card.remove());
+    for (const [id, { card }] of cards) {
+      if (restoredIds.has(id)) continue;
+      card.remove();
+      cards.delete(id);
+    }
+    let nextCard = swatches.firstElementChild;
+    for (const { id } of state.swatches) {
+      const { card } = cards.get(id) ?? makeCard(id);
+      if (card !== nextCard) swatches.insertBefore(card, nextCard);
+      nextCard = card.nextElementSibling;
+    }
+    refreshBackground();
+    refresh();
+    revealSwatch(cards.get(state.activeId).card);
   }
 
   function retune() {
     const reference = anchorColor();
     if (!reference) return;
+    retuneBackground();
     const editable = state.swatches.filter(swatch => swatch.hex && !swatch.locked);
     if (!editable.length) return;
     const matched = PaletteHarmony.match(editable.map(swatch => swatch.hex), state.mode, reference);
@@ -108,6 +201,7 @@
   function select(id, focus = false, reveal = true) {
     state.activeId = id;
     picker.reset();
+    rangeSource = undefined;
     shade = active().hex ? Chroma.fromHex(active().hex).l : .68;
     clearHexError();
     render();
@@ -129,6 +223,7 @@
   function deleteSwatch(id) {
     if (state.swatches.length === 1) return;
     const index = state.swatches.findIndex(swatch => swatch.id === id);
+    const wasLocked = state.swatches[index].locked;
     const { card } = cards.get(id);
     cards.delete(id);
     card.inert = true;
@@ -137,7 +232,7 @@
     if (state.anchorId === id) {
       state.anchorId = locked()[0]?.id ?? null;
       retune();
-    }
+    } else if (wasLocked) retuneBackground();
     if (state.activeId === id) select(state.swatches[Math.min(index, state.swatches.length - 1)].id, true, false);
     else {
       refresh();
@@ -312,7 +407,8 @@
 
   function refresh() {
     picker.reset();
-    if (active().hex) shade = Chroma.fromHex(active().hex).l;
+    rangeSource = undefined;
+    shade = active().hex ? Chroma.fromHex(active().hex).l : .68;
     clearHexError();
     render();
     save();
@@ -374,6 +470,7 @@
     applyColor(Chroma.wheelColor(value, rangeSource.h, Chroma.radiusOf(rangeSource)));
   });
   range.addEventListener('blur', () => { rangeSource = undefined; });
+  groupSlider(range);
 
   harmonyButtons.forEach(button => button.addEventListener('click', () => {
     state.mode = button.dataset.mode;
@@ -393,6 +490,30 @@
   }
 
   randomizeButton.addEventListener('click', randomizePalette);
+  undoButton.addEventListener('click', () => restoreRevision(prior, later));
+  redoButton.addEventListener('click', () => restoreRevision(later, prior));
+  document.addEventListener('click', event => {
+    if (event.detail === 0) return;
+    const button = event.target.closest?.('button');
+    if (button === document.activeElement) button.blur();
+  });
+  document.addEventListener('keydown', event => {
+    if (event.defaultPrevented || (!event.ctrlKey && !event.metaKey) || event.altKey) return;
+    if (event.target.closest?.('input:not([type="range"]), textarea, [contenteditable]')) return;
+    const key = event.key.toLowerCase();
+    const undo = key === 'z' && !event.shiftKey;
+    const redo = (key === 'z' && event.shiftKey) || (key === 'y' && event.ctrlKey && !event.shiftKey);
+    if (!undo && !redo) return;
+    event.preventDefault();
+    restoreRevision(undo ? prior : later, undo ? later : prior);
+  });
+  function finishSliderPointer() {
+    const source = editSource;
+    if (source instanceof HTMLInputElement) setTimeout(() => finishEdit(source), 0);
+  }
+  document.addEventListener('pointerup', finishSliderPointer, true);
+  document.addEventListener('pointercancel', finishSliderPointer, true);
+  window.addEventListener('pagehide', () => finishEdit());
   document.addEventListener('keydown', event => {
     if (event.key !== ' ' || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || randomizeButton.disabled) return;
     if (event.target.closest?.('input, textarea, select, [contenteditable], [popover], button:not(.swatch-select), a[href]')) return;
@@ -413,7 +534,7 @@
     card.getBoundingClientRect();
     card.classList.remove('is-collapsed');
     afterResize(card, () => {
-      if (state.activeId === id) revealSwatch(card, !reducedMotion.matches);
+      if (state.activeId === id && cards.get(id)?.card === card) revealSwatch(card, !reducedMotion.matches);
     });
   });
 
@@ -451,13 +572,14 @@
     const lightness = element('background-lightness');
     const output = element('background-lightness-value');
     const lightnessTicks = element('background-lightness-ticks');
+    const backgroundWheel = element('background-wheel');
     const marker = element('background-marker');
     const backgroundGuides = element('background-guides');
     const snapControl = element('background-snap');
     const snapHelp = element('background-snap-help');
     const nightMode = element('night-mode');
     const themeColor = document.querySelector('meta[name="theme-color"]');
-    const background = state.background;
+    let background = state.background;
     const snapping = () => background.snapping !== false;
     const referenceColor = () => snapping() ? anchorColor() : null;
     const displayedHex = () => background.night === background.editedAtNight ? background.hex : Chroma.invertLightness(background.hex);
@@ -472,10 +594,12 @@
     let matchKey;
     let matchBackground;
 
-    const backgroundPicker = ColorWheel.attach(element('background-wheel'), {
+    const backgroundPicker = ColorWheel.attach(backgroundWheel, {
       getLightness: wheelLightness,
       getPreviewLightness: () => .69,
       getColor: displayedColor,
+      onDragStart: () => beginEdit(backgroundWheel),
+      onDragEnd: () => finishEdit(backgroundWheel),
       onPick(color) {
         const reference = referenceColor();
         const step = reference ? Chroma.closestStep(Chroma.lightnessSteps(reference), color.l) : undefined;
@@ -511,23 +635,28 @@
       field.removeAttribute('aria-invalid');
     }
 
-    function applyBackground(hex, requestedLightness) {
-      clearBackgroundError();
+    function snappedHex(hex, requestedLightness) {
       const reference = referenceColor();
-      if (reference) {
-        const basis = anchor();
-        const related = locked().filter(swatch => swatch.id !== basis.id).map(swatch => swatch.hex);
-        const key = [state.mode, basis.hex, ...related].join(',');
-        if (matchKey !== key) {
-          matchKey = key;
-          matchBackground = PaletteHarmony.createMatcher(state.mode, reference, related);
-        }
-        background.hex = matchBackground(hex, requestedLightness);
-      } else {
-        background.hex = hex;
+      if (!reference) return hex;
+      const basis = anchor();
+      const related = locked().filter(swatch => swatch.id !== basis.id).map(swatch => swatch.hex);
+      const key = [state.mode, basis.hex, ...related].join(',');
+      if (matchKey !== key) {
+        matchKey = key;
+        matchBackground = PaletteHarmony.createMatcher(state.mode, reference, related);
       }
+      return matchBackground(hex, requestedLightness);
+    }
+
+    function setBackground(hex) {
+      background.hex = hex;
       background.editedAtNight = background.night;
       background.custom = true;
+    }
+
+    function applyBackground(hex, requestedLightness) {
+      clearBackgroundError();
+      setBackground(snappedHex(hex, requestedLightness));
       renderBackground(requestedLightness);
       save();
     }
@@ -568,6 +697,7 @@
       applyBackground(Chroma.toHex(color), shade);
     });
     lightness.addEventListener('change', () => { rangeColor = null; renderBackground(); });
+    groupSlider(lightness);
     snapControl.addEventListener('change', () => {
       background.snapping = snapControl.checked;
       rangeColor = null;
@@ -588,8 +718,25 @@
       else { clearBackgroundError(); field.value = displayedHex(); }
     });
     renderBackground();
+    return {
+      retuneBackground() {
+        const current = displayedHex();
+        const closest = snappedHex(current);
+        if (closest !== current) {
+          setBackground(closest);
+          renderBackground();
+        }
+      },
+      refreshBackground() {
+        background = state.background;
+        rangeColor = null;
+        clearBackgroundError();
+        backgroundPicker.reset();
+        renderBackground();
+      }
+    };
   }
 
-  setupBackground();
+  const { retuneBackground, refreshBackground } = setupBackground();
   refresh();
 })();

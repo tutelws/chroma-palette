@@ -5,8 +5,9 @@ Chroma is a browser-based palette editor. [Open the app](https://tutelws.github.
 - **Add color** generates a new swatch that fits the current palette, even if no swatches are locked. Select any unlocked swatch to edit it with the wheel or enter a HEX value.
 - Lock a swatch to use it as a reference color. Existing unlocked swatches move to the closest colors allowed by the harmony. The lightness slider moves in steps relative to the reference. Choose a reference in the editor when multiple colors are locked.
 - Use **Randomize** or press **Space** to generate unlocked colors. When no colors are locked, the entire palette is generated around a new reference and a single harmony.
+- Use the **Undo** and **Redo** arrows beside **Background** to revisit palette and background changes. A continuous drag counts as one edit. The shortcuts are **Ctrl/Cmd+Z** and **Ctrl/Cmd+Shift+Z**, with **Ctrl+Y** also available for redo.
 - Click a swatch's HEX code to copy it. Below the code, Chroma shows the closest color name from the catalog.
-- Open **Background** to preview the palette against another color. **Color snapping** is on by default and guides new picks using the locked swatches and the selected harmony. Turn it off for free picking or entering an exact HEX. **Night mode** inverts the background's lightness and leaves the palette colors intact.
+- Open **Background** to preview the palette against another color. **Color snapping** is on by default. It guides new picks and moves the existing background to the closest matching color when the locked colors or harmony change. Turn it off for free picking or entering an exact HEX. **Night mode** inverts the background's lightness and leaves the palette colors intact.
 
 Palette and background settings are saved in your browser.
 

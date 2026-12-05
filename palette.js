@@ -18,7 +18,7 @@
   const storageKey = 'chroma-palette-v1';
   const paletteVersion = 2;
   const defaultMode = 'wide';
-  const defaultBackground = () => ({ hex: '#F3F3F1', night: false, editedAtNight: false });
+  const defaultBackground = () => ({ hex: '#FFFFFF', night: false, editedAtNight: false });
   const initial = () => ({
     swatches: ['#A98AF2', '#F19B93', '#818DEB'].map((hex, index) => ({ id: index + 1, hex, input: hex, locked: false })),
     activeId: 1, anchorId: null, mode: defaultMode, nextId: 4, version: paletteVersion, background: defaultBackground()
@@ -34,6 +34,9 @@
         if (!saved.swatches.some(swatch => swatch.id === saved.activeId)) saved.activeId = saved.swatches[0].id;
         saved.nextId = saved.swatches.reduce((id, swatch) => Math.max(id, swatch.id + 1), 1);
         if (!isHex(saved.background?.hex)) saved.background = defaultBackground();
+        if (saved.background.hex === '#F3F3F1' && !saved.background.editedAtNight && !saved.background.custom) {
+          saved.background.hex = defaultBackground().hex;
+        }
         return saved;
       }
     } catch {}
@@ -56,6 +59,7 @@
   const valueMessage = element('value-message');
   const harmonyButtons = [...element('harmonies').querySelectorAll('button')];
   const cards = new Map();
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   let rawPoint = null;
   let shade = .68;
   let guideKey;
@@ -82,14 +86,28 @@
     }
   }
 
-  function select(id, focus = false) {
+  function revealSwatch(card, smooth = false) {
+    const track = swatches.getBoundingClientRect();
+    const bounds = card.getBoundingClientRect();
+    const delta = bounds.left < track.left ? bounds.left - track.left : Math.max(0, bounds.right - track.right);
+    if (delta) swatches.scrollBy({ left: delta, behavior: smooth ? 'smooth' : 'instant' });
+  }
+
+  function afterResize(card, finish) {
+    card.getBoundingClientRect();
+    const animations = card.getAnimations();
+    if (animations.length) Promise.allSettled(animations.map(animation => animation.finished)).then(finish);
+    else finish();
+  }
+
+  function select(id, focus = false, reveal = true) {
     state.activeId = id;
     picker.reset();
     shade = active().hex ? Chroma.fromHex(active().hex).l : .68;
     clearHexError();
     render();
     if (focus) cards.get(id).select.focus({ preventScroll: true });
-    cards.get(id).card.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    if (reveal) revealSwatch(cards.get(id).card);
     save();
   }
 
@@ -106,16 +124,21 @@
   function deleteSwatch(id) {
     if (state.swatches.length === 1) return;
     const index = state.swatches.findIndex(swatch => swatch.id === id);
+    const { card } = cards.get(id);
+    cards.delete(id);
+    card.inert = true;
+    card.classList.add('is-collapsed');
     state.swatches.splice(index, 1);
     if (state.anchorId === id) {
       state.anchorId = locked()[0]?.id ?? null;
       retune();
     }
-    if (state.activeId === id) select(state.swatches[Math.min(index, state.swatches.length - 1)].id, true);
+    if (state.activeId === id) select(state.swatches[Math.min(index, state.swatches.length - 1)].id, true, false);
     else {
       refresh();
       cards.get(state.activeId).select.focus({ preventScroll: true });
     }
+    afterResize(card, () => card.remove());
   }
 
   function makeCard(id) {
@@ -164,12 +187,6 @@
       remove.title = 'Remove swatch';
       remove.setAttribute('aria-label', `Remove swatch ${index + 1}`);
     });
-    const ids = new Set(state.swatches.map(swatch => swatch.id));
-    for (const [id, parts] of cards) {
-      if (ids.has(id)) continue;
-      parts.card.remove();
-      cards.delete(id);
-    }
   }
 
   function renderWheel(reference, color, readOnly) {
@@ -328,7 +345,14 @@
   element('add').addEventListener('click', () => {
     const id = state.nextId++;
     state.swatches.push({ id, hex: null, input: null, locked: false });
-    select(id, true);
+    const { card } = makeCard(id);
+    card.classList.add('is-collapsed');
+    select(id, true, false);
+    card.getBoundingClientRect();
+    card.classList.remove('is-collapsed');
+    afterResize(card, () => {
+      if (state.activeId === id) revealSwatch(card, !reducedMotion.matches);
+    });
   });
 
   function toast(message) {
@@ -412,6 +436,7 @@
       clearBackgroundError();
       background.hex = hex;
       background.editedAtNight = background.night;
+      background.custom = true;
       renderBackground(requestedLightness);
       save();
     }

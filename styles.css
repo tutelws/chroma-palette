@@ -1,8 +1,8 @@
 :root {
-  --background: #F3F3F1;
+  --background: #FFFFFF;
   --foreground: #000000;
-  --line: color-mix(in srgb, var(--foreground) 42%, var(--background));
-  --faint-line: color-mix(in srgb, var(--foreground) 23%, var(--background));
+  --line: color-mix(in srgb, var(--foreground) 32%, var(--background));
+  --faint-line: color-mix(in srgb, var(--foreground) 17%, var(--background));
   --gutter: clamp(16px, 3vw, 52px);
   font-family: 'Segoe UI', system-ui, sans-serif;
   color: var(--foreground);
@@ -40,31 +40,49 @@ button:disabled, input:disabled { cursor: default; opacity: .55; }
   font-weight: 600;
   white-space: nowrap;
 }
-.button:hover, .harmony-list button:hover, .harmony-list button[aria-pressed='true'] { border-color: currentColor; }
-.harmony-list button[aria-pressed='true'] { box-shadow: inset 0 0 0 1px currentColor; }
+.button, .harmony-list button, .icon-button { transition: border-color 150ms ease, background-color 150ms ease; }
+.button:hover, .harmony-list button:hover { border-color: currentColor; }
+.harmony-list button[aria-pressed='true'] { border-color: currentColor; background: color-mix(in srgb, currentColor 5%, transparent); }
 main { padding-bottom: 35px; }
-.section-heading { padding-block: 19px 16px; align-items: end; }
+.section-heading { padding-block: 23px 19px; align-items: end; }
 h1 { font-size: clamp(2.3rem, 5vw, 4.6rem); line-height: 1; letter-spacing: -.085em; font-weight: 740; }
 h2 { font-size: 1.13rem; letter-spacing: -.035em; font-weight: 680; }
 h3 { font-size: .95rem; font-weight: 650; }
 
-.swatches { display: flex; gap: 8px; overflow-x: auto; scrollbar-color: var(--line) transparent; scrollbar-width: thin; padding: 4px 4px 8px; margin-inline: -4px; }
+.swatches {
+  --swatch-gap: 8px;
+  --swatch-basis: max(155px, 13%);
+  display: flex;
+  overflow-x: auto;
+  scrollbar-color: var(--line) transparent;
+  scrollbar-width: thin;
+  padding-block: 4px 8px;
+  margin-inline: calc(var(--swatch-gap) / -2);
+  overflow-anchor: none;
+}
 .swatch {
   --ink: var(--foreground);
   position: relative;
-  flex: 1 0 max(155px, 13%);
+  flex: 1 0 var(--swatch-basis);
+  margin-inline: calc(var(--swatch-gap) / 2);
   min-width: 0;
   height: clamp(240px, 42vh, 520px);
   color: var(--ink);
   border-radius: 6px;
   background: var(--color);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 32%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 15%, transparent);
+  overflow: clip;
+  transition: flex-grow 330ms cubic-bezier(.22, .75, .28, 1), flex-basis 330ms cubic-bezier(.22, .75, .28, 1),
+    margin-inline 330ms cubic-bezier(.22, .75, .28, 1), opacity 250ms ease;
 }
-.swatch.empty { border: 1px dashed var(--line); background: transparent; box-shadow: none; }
-.swatch.active { outline: 2px solid var(--foreground); outline-offset: 2px; }
+.swatch.empty { outline: 1px dashed var(--line); outline-offset: -1px; background: transparent; box-shadow: none; }
+.swatch.is-collapsed { flex-grow: 0; flex-basis: 0; margin-inline: 0; opacity: 0; }
 .swatch-select { position: absolute; inset: 0; width: 100%; padding: 0; border: 0; border-radius: inherit; background: transparent; }
-.swatch-select:focus-visible { outline-offset: -5px; }
+.swatch-select:focus-visible { outline: none; }
 .swatch-meta { position: absolute; display: flex; align-items: center; justify-content: space-between; gap: 1px; inset: auto 12px 10px; pointer-events: none; }
+.swatch-meta::before { content: ''; position: absolute; left: 0; bottom: calc(100% + 4px); width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: 0; transition: opacity 150ms ease; }
+.swatch.active .swatch-meta::before, .swatch:has(.swatch-select:focus-visible) .swatch-meta::before { opacity: 1; }
+.swatch:has(.swatch-select:focus-visible) .swatch-meta::before { outline: 1px solid currentColor; outline-offset: 2px; }
 .swatch-name { display: grid; min-width: 0; }
 .swatch-copy { display: inline-flex; align-items: center; gap: 4px; pointer-events: auto; padding: 3px 3px 3px 0; text-align: left; color: inherit; border: 0; background: transparent; }
 .swatch-copy svg { width: 14px; height: 14px; }
@@ -79,18 +97,17 @@ h3 { font-size: .95rem; font-weight: 650; }
 .icon-button:hover:not(:disabled) { border-color: currentColor; }
 .swatch .icon-button svg { width: 15px; height: 15px; }
 .swatch .pin { pointer-events: auto; }
-.swatch .pin[aria-pressed='true'] { border-color: currentColor; }
+.swatch .pin[aria-pressed='true'] { border-color: color-mix(in srgb, currentColor 44%, transparent); }
 .swatch .remove { position: absolute; top: 7px; right: 7px; }
 .swatch .remove:disabled { visibility: hidden; }
 @media (hover: hover) {
   .swatch:not(.active):not(:hover):not(:focus-within) .remove { opacity: 0; }
 }
 
-.editor { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--line); border-radius: 6px; margin-top: 15px; }
-.wheel-pane, .settings { padding: 17px clamp(15px, 2.2vw, 31px); min-width: 0; }
-.settings { border-left: 1px solid var(--line); }
-.tag { padding: 3px 7px; border: 1px solid var(--faint-line); border-radius: 4px; font-size: .75rem; font-weight: 600; white-space: nowrap; }
-.wheel-stage { position: relative; width: min(100%, 215px); aspect-ratio: 1; margin: 10px auto 9px; }
+.editor { display: grid; grid-template-columns: 1fr 1fr; gap: clamp(26px, 5vw, 80px); margin: clamp(24px, 3.6vw, 54px) auto 0; width: min(980px, 100%); }
+.wheel-pane, .settings { min-width: 0; }
+.tag { font-size: .75rem; font-weight: 600; white-space: nowrap; }
+.wheel-stage { position: relative; width: min(100%, 215px); aspect-ratio: 1; margin: 17px auto 12px; }
 canvas { display: block; width: 100%; height: 100%; border-radius: 50%; cursor: crosshair; touch-action: none; }
 canvas[aria-disabled='true'] { cursor: default; }
 .guides, .marker, .intent { position: absolute; pointer-events: none; }
@@ -149,14 +166,16 @@ canvas[aria-disabled='true'] { cursor: default; }
 @media (max-width: 640px) {
   .topbar-inner { min-height: 57px; }
   .section-heading { padding-block: 15px 11px; }
-  .swatches { gap: 6px; }
-  .swatch { flex-basis: 126px; height: clamp(205px, 38vh, 350px); }
+  .swatches { --swatch-gap: 6px; --swatch-basis: 126px; }
+  .swatch { height: clamp(205px, 38vh, 350px); }
   .swatch-meta { inset: auto 6px 7px; }
   .swatch-caption { white-space: nowrap; }
   .swatch .pin { width: 24px; height: 26px; }
   .editor { grid-template-columns: 1fr; }
-  .settings { border: 0; border-top: 1px solid var(--line); }
   .wheel-stage { width: min(100%, 185px); }
   .background-wheel { width: min(100%, 145px); }
   .background-panel { top: 52px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; }
 }

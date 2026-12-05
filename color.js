@@ -144,24 +144,47 @@ const Chroma = (() => {
   }
 
   const hueTolerance = tolerance => clamp(tolerance, 0, 100) * .23;
+  const radiusTolerance = tolerance => clamp(tolerance, 0, 100) * .00045;
   const neutralLimit = tolerance => .004 + clamp(tolerance, 0, 100) * .0009;
+  const isNeutralTint = (color, tolerance, radius = radiusOf(color)) =>
+    color.c <= neutralLimit(tolerance) && radius <= chromaSteps[1] + radiusTolerance(tolerance) + .000001;
 
   function nearestPoint(color, points) {
     return points.reduce((closest, point) => hueDistance(point.h, color.h) < hueDistance(closest.h, color.h) ? point : closest);
   }
 
+  function pointWindow(points, point, tolerance) {
+    const index = points.indexOf(point);
+    const previous = points.at(index === 0 ? -1 : index - 1);
+    const next = points[(index + 1) % points.length];
+    const fraction = .4 * clamp(tolerance / 100);
+    const leftGap = wrap(point.h - previous.h) || 360;
+    const rightGap = wrap(next.h - point.h) || 360;
+    return { left: Math.min(hueTolerance(tolerance), leftGap * fraction), right: Math.min(hueTolerance(tolerance), rightGap * fraction) };
+  }
+
   function lightnessSteps(anchor, tolerance = 0) {
-    if (tolerance >= 100) return [];
     const keys = [0];
     for (let offset = -6; offset <= 6; offset += 1) {
       const lightness = anchor.l + offset * .15;
       if (lightness > .035 && lightness < .965) keys.push(lightness);
     }
     keys.push(1);
-    const divisions = 2 ** Math.floor(tolerance / 25);
-    return keys.slice(0, -1).flatMap((key, index) => {
-      return Array.from({ length: divisions }, (_, i) => key + (keys[index + 1] - key) * i / divisions);
-    }).concat(1);
+    if (!tolerance) return keys;
+    const fraction = clamp(tolerance / 100);
+    const subdivisions = Math.ceil(3 * fraction);
+    return keys.flatMap((key, index) => {
+      const levels = [key];
+      if (index > 0) {
+        const width = Math.min(.035, (key - keys[index - 1]) * .4) * fraction;
+        for (let i = subdivisions; i > 0; i -= 1) levels.unshift(key - width * (subdivisions - i + 1) / subdivisions);
+      }
+      if (index < keys.length - 1) {
+        const width = Math.min(.035, (keys[index + 1] - key) * .4) * fraction;
+        for (let i = 1; i <= subdivisions; i += 1) levels.push(key + width * i / subdivisions);
+      }
+      return levels;
+    });
   }
 
   function closestStep(steps, value) {
@@ -173,17 +196,22 @@ const Chroma = (() => {
     const steps = forcedLightness === undefined ? lightnessSteps(anchor, tolerance) : [];
     const l = forcedLightness ?? (steps.length ? closestStep(steps, color.l) : color.l);
     const points = harmonyPoints(mode, anchor);
-    const quiet = mode === 'wide' || mode === 'neutral' ? neutralLimit(tolerance) : .004;
+    const inputRadius = radiusOf(color);
+    const nearestRadius = closestStep(chromaSteps, inputRadius);
+    const allowance = radiusTolerance(tolerance);
+    const radius = clamp(inputRadius, Math.max(0, nearestRadius - allowance), Math.min(1, nearestRadius + allowance));
     let h = color.h;
-    let c = mode === 'neutral' ? Math.min(color.c, quiet) : color.c;
-    if (mode === 'mono' && !points.length) c = 0;
-    if (points.length && c > quiet) {
-      const target = nearestPoint(color, points).h;
-      const delta = wrap(color.h - target + 180) - 180;
-      if (Math.abs(delta) > hueTolerance(tolerance)) h = wrap(target + Math.sign(delta) * hueTolerance(tolerance));
+    const neutralTint = mode === 'wide' && isNeutralTint(color, tolerance, radius);
+    if (points.length && Math.max(color.c, maxChroma(l, h) * radius) > .004 && radius > 0 && !neutralTint) {
+      const target = nearestPoint(color, points);
+      const window = pointWindow(points, target, tolerance);
+      const delta = wrap(color.h - target.h + 180) - 180;
+      if (delta < -window.left || delta > window.right) h = wrap(target.h + clamp(delta, -window.left, window.right));
     }
-    if (h === color.h && l === color.l && c === color.c) return color;
-    return { l, h, c: Math.min(c, maxChroma(l, h)) };
+    let c = h === color.h && l === color.l && radius === inputRadius ? color.c : maxChroma(l, h) * radius;
+    if (mode === 'neutral') c = Math.min(c, neutralLimit(tolerance));
+    if (mode === 'mono' && !points.length) c = 0;
+    return h === color.h && l === color.l && c === color.c ? color : { l, h, c };
   }
 
   function inkFor(hex) {
@@ -192,7 +220,7 @@ const Chroma = (() => {
     return luminance > .179 ? '#000000' : '#FFFFFF';
   }
 
-  return { turns, ruleNames, defaultTolerance, tau, chromaSteps, clamp, wrap, fromHex, maxChroma, toRgb, toHex, toLab, wheelColor, radiusOf, angles, harmonyPoints, nearestPoint, hueTolerance, neutralLimit, lightnessSteps, closestStep, quantize, inkFor, invertLightness };
+  return { turns, ruleNames, defaultTolerance, tau, chromaSteps, clamp, wrap, fromHex, maxChroma, toRgb, toHex, toLab, wheelColor, radiusOf, angles, harmonyPoints, nearestPoint, pointWindow, hueTolerance, radiusTolerance, isNeutralTint, lightnessSteps, closestStep, quantize, inkFor, invertLightness };
 })();
 
 if (typeof module !== 'undefined') module.exports = Chroma;

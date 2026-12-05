@@ -513,16 +513,17 @@
     });
   }
 
-  function renderGuides(container, reference, choose, list) {
+  function renderGuides(container, reference, choose, list, color) {
     const points = Chroma.harmonyPoints(state.mode, reference);
-    const radius = Chroma.hueTolerance(state.tolerance);
-    const key = JSON.stringify([state.mode, reference?.hex ?? reference?.h, points, radius]);
+    const radialHue = points.length && color?.c > .01 ? Chroma.nearestPoint(color, points).h : reference?.h;
+    const key = JSON.stringify([state.mode, reference?.h, points, radialHue, state.tolerance]);
     if (container.dataset.hues === key) return;
     container.dataset.hues = key;
-    const zones = radius ? points.map(({ h }) => {
+    const zones = state.tolerance ? points.map(point => {
+      const { left, right } = Chroma.pointWindow(points, point, state.tolerance);
       const zone = document.createElement('span');
       zone.className = 'guide-zone';
-      zone.style.background = `conic-gradient(from ${h + 90 - radius}deg, #ffffff32 0deg ${radius * 2}deg, transparent ${radius * 2}deg)`;
+      zone.style.background = `conic-gradient(from ${point.h + 90 - left}deg, #ffffff45 0deg ${left + right}deg, transparent ${left + right}deg)`;
       return zone;
     }) : [];
     const dots = points.map(({ h, rules }) => {
@@ -549,7 +550,27 @@
       center.addEventListener('click', () => choose(null));
       dots.push(center);
     }
-    container.replaceChildren(...zones, ...dots);
+    const rings = [];
+    if (radialHue !== undefined && state.mode !== 'exact') {
+      const angle = radialHue * Chroma.tau / 360;
+      for (const radius of Chroma.chromaSteps.slice(1)) {
+        const ring = document.createElement('span');
+        ring.className = 'guide-ring';
+        ring.style.width = `${radius * 100}%`;
+        rings.push(ring);
+        const dot = document.createElement('button');
+        dot.type = 'button';
+        dot.tabIndex = -1;
+        dot.className = 'guide-point radial';
+        dot.title = `Saturation ${Math.round(radius * 100)}%`;
+        dot.setAttribute('aria-label', dot.title);
+        dot.style.left = `${50 + 50 * radius * Math.cos(angle)}%`;
+        dot.style.top = `${50 + 50 * radius * Math.sin(angle)}%`;
+        dot.addEventListener('click', () => choose(radialHue, radius));
+        rings.push(dot);
+      }
+    }
+    container.replaceChildren(...zones, ...rings, ...dots);
     if (list) {
       list.parentElement.hidden = !dots.length;
       list.replaceChildren(...dots.map(dot => {
@@ -571,12 +592,12 @@
       if (fitted !== wanted && Chroma.toHex(fitted) === swatch.hex) {
         const change = document.createElement('code');
         change.textContent = `${swatch.input} → ${swatch.hex}`;
-        wideFeedback.replaceChildren(change, ' · Adjusted to the allowed hue and lightness');
+        wideFeedback.replaceChildren(change, ' · Adjusted to the snapping grid');
         wideFeedback.hidden = false;
         return 'Adjusted to tolerance';
       }
     }
-    if (color.c <= Chroma.neutralLimit(state.tolerance)) return 'Neutral tone';
+    if (Chroma.isNeutralTint(color, state.tolerance)) return 'Neutral tone';
     return Chroma.nearestPoint(color, points).rules[0];
   }
 
@@ -585,7 +606,7 @@
     wheel.setAttribute('aria-disabled', readOnly);
     const mode = element('mode');
     mode.textContent = state.mode === 'exact' ? 'Exact HEX' : editingReference() ? 'Reference' : reference ? (state.mode === 'wide' ? 'Soft guidance' : 'Harmony snap') : 'Free pick';
-    let help = editingReference() ? 'Editing this color updates the palette.' : 'Click or drag to pick a color.';
+    let help = editingReference() ? 'Set the reference freely. Other swatches follow its rule points.' : 'Click or drag to pick a color.';
     if (!active()) {
       mode.textContent = 'No selection';
       help = 'Select a swatch to edit its color.';
@@ -594,17 +615,17 @@
     else if (reference && state.mode === 'wide') {
       mode.textContent = renderWideFeedback(active(), color, reference) ?? 'Soft guidance';
       help = mode.textContent === 'Neutral reference' ? 'A neutral reference leaves hue selection open.'
-        : 'Dots mark harmony rules. The arc shows the allowed range around each dot.';
+        : 'Rim dots mark hue rules. Inner dots mark saturation. The arcs show allowed hue ranges.';
     }
     else if (reference) help = reference.c < .004 ? 'Adjust lightness to pick a shade of gray.' : 'The guides show where colors snap.';
     if (!reference || readOnly || state.mode !== 'wide') wideFeedback.hidden = true;
     element('wheel-help').textContent = help;
-    renderGuides(guides, state.mode === 'exact' ? null : referenceColor(), hue => {
+    renderGuides(guides, state.mode === 'exact' ? null : referenceColor(), (hue, radius) => {
       const selected = active();
       if (!selected || selected.locked) return;
       const current = selected.hex ? Chroma.fromHex(selected.hex) : null;
-      applyColor(Chroma.wheelColor(shade, hue ?? 0, hue === null ? 0 : current ? Math.max(.35, Chroma.radiusOf(current)) : .65));
-    }, element('point-list'));
+      applyColor(Chroma.wheelColor(shade, hue ?? 0, radius ?? (hue === null ? 0 : current ? Math.max(.35, Chroma.radiusOf(current)) : .65)));
+    }, element('point-list'), color);
     ColorWheel.positionMarker(marker, color);
     if (color) marker.style.background = active().hex;
     ColorWheel.positionMarker(intent, reference && rawPoint && !readOnly ? rawPoint : null);
@@ -632,31 +653,48 @@
     toleranceSlider.value = state.tolerance;
     element('tolerance-value').textContent = `${state.tolerance}%`;
     const levelCount = swatchLevels(basis ? Chroma.fromHex(basis.hex) : null).length;
-    element('tolerance-help').textContent = state.mode === 'exact' ? 'Exact keeps the HEX you enter.' :
-      `±${Math.round(Chroma.hueTolerance(state.tolerance))}° around each point · ${levelCount ? `${levelCount} lightness steps` : 'continuous lightness'}`;
+    element('tolerance-help').textContent = state.mode === 'exact' ? 'Exact keeps the HEX you enter.' : state.tolerance === 0
+      ? `Exact hue points · ${levelCount} lightness levels · ${Chroma.chromaSteps.length} saturation levels`
+      : `Up to ±${Math.round(Chroma.hueTolerance(state.tolerance))}° hue · ±${+(Chroma.radiusTolerance(state.tolerance) * 100).toFixed(1)}% saturation · ${levelCount} lightness levels`;
   }
 
-  function renderLightness(slider, output, marks, shade, steps, preview) {
-    const percentage = `${Math.round(shade * 100)}%`;
-    slider.max = steps.length ? steps.length - 1 : 100;
-    slider.value = steps.length ? steps.indexOf(Chroma.closestStep(steps, shade)) : Math.round(shade * 100);
+  function renderLightness(slider, output, marks, shade, steps, preview, rules = []) {
+    const percentage = `${+(shade * 100).toFixed(1)}%`;
+    slider.value = shade * 100;
     slider.setAttribute('aria-valuetext', percentage);
     output.textContent = percentage;
     marks.hidden = !steps.length;
-    if (marks.childElementCount !== steps.length) {
-      marks.replaceChildren(...steps.map(() => document.createElement('span')));
+    const key = JSON.stringify([steps, rules]);
+    if (marks.dataset.levels !== key) {
+      marks.dataset.levels = key;
+      marks.replaceChildren(...steps.map(level => {
+        const tick = document.createElement('span');
+        tick.style.left = `${level * 100}%`;
+        if (rules.includes(level)) tick.className = 'rule-step';
+        return tick;
+      }));
     }
     const levels = steps.length ? steps : [0, .125, .25, .375, .5, .625, .75, .875, 1];
     const interval = 100 / (levels.length - 1);
     const fill = levels.map((level, index) => {
       const hex = preview(level);
       if (!steps.length) return `${hex} ${index * interval}%`;
-      const start = Math.max(0, (index - .5) * interval);
-      const end = Math.min(100, (index + .5) * interval);
+      const start = index === 0 ? 0 : 50 * (levels[index - 1] + level);
+      const end = index === levels.length - 1 ? 100 : 50 * (level + levels[index + 1]);
       return `${hex} ${start}% ${end}%`;
     });
     slider.style.setProperty('--lightness-preview', `linear-gradient(90deg, ${fill.join(', ')})`);
     slider.style.setProperty('--thumb-color', preview(shade));
+  }
+
+  function stepLightness(slider, steps, event) {
+    if (!steps.length) return;
+    const index = steps.indexOf(Chroma.closestStep(steps, Number(slider.value) / 100));
+    const positions = { ArrowLeft: index - 1, ArrowDown: index - 1, ArrowRight: index + 1, ArrowUp: index + 1, Home: 0, End: steps.length - 1 };
+    if (!Object.hasOwn(positions, event.key)) return;
+    event.preventDefault();
+    slider.value = steps[Chroma.clamp(positions[event.key], 0, steps.length - 1)] * 100;
+    slider.dispatchEvent(new Event('input', { bubbles: true }));
   }
 
   function render() {
@@ -677,7 +715,7 @@
     renderLightness(range, element('lightness-value'), ticks, shade, steps, level => {
       const sample = Chroma.wheelColor(level, source.h, radius);
       return Chroma.toHex(Chroma.quantize(sample, state.mode, reference, state.tolerance));
-    });
+    }, steps.length ? Chroma.lightnessSteps(reference) : []);
     lightnessHelp.hidden = !steps.length;
     selectedTitle.textContent = swatch ? cards.get(swatch.id).caption.textContent || 'Empty swatch' : 'Select a swatch';
     selectedTitle.style.setProperty('--title-fill', swatch?.hex ?? 'transparent');
@@ -749,13 +787,14 @@
     const swatch = active();
     if (!swatch) return;
     const steps = swatchLevels(editReference());
-    const index = Number(range.value);
-    const value = steps.length ? steps[index] : index / 100;
+    const position = Number(range.value) / 100;
+    const value = steps.length ? Chroma.closestStep(steps, position) : position;
     picker.reset();
     if (!swatch.hex) { shade = value; render(); return; }
     rangeSource ??= Chroma.fromHex(swatch.input ?? swatch.hex);
     applyColor(Chroma.wheelColor(value, rangeSource.h, Chroma.radiusOf(rangeSource)));
   });
+  range.addEventListener('keydown', event => stepLightness(range, swatchLevels(editReference()), event));
   range.addEventListener('blur', () => { rangeSource = undefined; });
   groupSlider(range);
 
@@ -928,8 +967,8 @@
     let background = state.background;
     const snapping = () => background.snapping !== false;
     const backgroundReference = () => snapping() && state.mode !== 'exact' ? referenceColor() : null;
-    const backgroundLevels = reference => reference && state.tolerance < 100
-      ? [.045, ...Chroma.lightnessSteps(reference, state.tolerance).filter(level => level > .07 && level < .95), .985] : [];
+    const backgroundLevels = (reference, tolerance = state.tolerance) => reference
+      ? [.045, ...Chroma.lightnessSteps(reference, tolerance).filter(level => level > .07 && level < .95), .985] : [];
     const displayedHex = () => background.night === background.editedAtNight ? background.hex : Chroma.invertLightness(background.hex);
     const displayedColor = () => Chroma.fromHex(displayedHex());
     function displayedEdge() {
@@ -977,22 +1016,22 @@
       renderLightness(lightness, output, lightnessTicks, requestedLightness ?? color.l, steps, level => {
         const sample = Chroma.toHex(Chroma.wheelColor(level, source.h, radius));
         return reference ? snappedHex(sample, steps.length ? Chroma.closestStep(steps, level) : level) : sample;
-      });
+      }, backgroundLevels(reference, 0));
       snapControl.disabled = state.mode === 'exact';
       snapControl.checked = snapping() && !snapControl.disabled;
       snapHelp.hidden = !snapping() && !snapControl.disabled;
       snapHelp.textContent = snapControl.disabled ? 'Exact mode keeps your background HEX.'
-        : reference && state.mode === 'wide' ? 'The background follows the same rule points and tolerance as the palette.'
+        : reference && state.mode === 'wide' ? 'Background hue, saturation, and lightness use the palette’s snapping tolerance.'
           : reference ? 'New picks follow this palette’s harmony.' : 'Add a color to guide new picks.';
       nightMode.checked = background.night;
       marker.style.background = hex;
       ColorWheel.positionMarker(marker, color);
-      renderGuides(backgroundGuides, reference, hue => {
+      renderGuides(backgroundGuides, reference, (hue, radius) => {
         const steps = backgroundLevels(backgroundReference());
         const target = wheelLightness();
         const shade = steps.length ? Chroma.closestStep(steps, target) : target;
-        applyBackground(Chroma.toHex(Chroma.wheelColor(shade, hue ?? 0, hue === null ? 0 : .58)), shade);
-      });
+        applyBackground(Chroma.toHex(Chroma.wheelColor(shade, hue ?? 0, radius ?? (hue === null ? 0 : .58))), shade);
+      }, null, color);
       if (panel.matches(':popover-open')) backgroundPicker.draw();
     }
 
@@ -1079,12 +1118,13 @@
     lightness.addEventListener('input', () => {
       rangeColor ??= displayedColor();
       const steps = backgroundLevels(backgroundReference());
-      const value = Number(lightness.value);
-      const shade = steps.length ? steps[value] : value / 100;
+      const position = Number(lightness.value) / 100;
+      const shade = steps.length ? Chroma.closestStep(steps, position) : position;
       const color = Chroma.wheelColor(shade, rangeColor.h, Chroma.radiusOf(rangeColor));
       backgroundPicker.reset();
       applyBackground(Chroma.toHex(color), shade);
     });
+    lightness.addEventListener('keydown', event => stepLightness(lightness, backgroundLevels(backgroundReference()), event));
     lightness.addEventListener('change', () => { rangeColor = null; renderBackground(); });
     groupSlider(lightness);
     snapControl.addEventListener('change', () => {

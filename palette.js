@@ -264,7 +264,7 @@
         anchorSlot.append(picker);
       }
     }
-    let help = 'Lock a swatch to enable harmony snapping.';
+    let help = 'Lock the color to enable harmony snapping.';
     if (reference?.c < .004) help = 'A gray anchor gives you shades of gray.';
     else if (reference && state.mode === 'wide') help = 'Pick neighboring hues or contrasting accents.';
     else if (reference) help = 'Unlocked swatches follow the harmony anchor.';

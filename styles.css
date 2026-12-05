@@ -138,6 +138,11 @@ canvas[aria-disabled='true'] { cursor: default; }
 .guide { position: absolute; top: 50%; left: 50%; width: 48%; border-top: 1px dashed #1c1c1c90; transform-origin: 0 0; }
 .guide::after { content: ''; position: absolute; right: 0; top: 0; width: 7px; height: 7px; border: 1px solid #111; border-radius: 50%; background: #fff; transform: translate(50%, -55%); }
 .guide-zone { position: absolute; inset: 0; border-radius: 50%; mask-image: radial-gradient(circle closest-side, transparent 87%, #000 88% 96%, transparent 97%); }
+.guide-point { position: absolute; box-sizing: border-box; width: 8px; height: 8px; padding: 0; transform: translate(-50%, -50%); border: 1px solid #181818; border-radius: 50%; background: #fff; pointer-events: auto; cursor: crosshair; }
+.guide-point.neutral { width: 9px; height: 9px; background: #b8b8b8; }
+.point-key { width: min(100%, 315px); margin: 9px auto; font-size: .8125rem; }
+.point-key summary { cursor: pointer; }
+.point-key ul { padding-inline-start: 20px; max-height: 160px; overflow: auto; }
 .marker, .intent { border-radius: 50%; transform: translate(-50%, -50%); }
 .marker { width: 17px; height: 17px; border: 2px solid #fff; box-shadow: 0 0 0 1.5px #111; }
 .intent { width: 12px; height: 12px; border: 1.5px dashed #111; background: #ffffff70; }
@@ -164,6 +169,11 @@ canvas[aria-disabled='true'] { cursor: default; }
 .harmony-bar h2 { font-size: .9rem; }
 .harmony-bar #anchor-slot:not(:empty) { margin-inline-start: auto; }
 .harmony-list { display: flex; flex-wrap: wrap; gap: 7px; }
+.harmony-select { max-width: min(100%, 225px); border: 1px solid var(--line); border-radius: 5px; padding: 5px 8px; background: var(--background); color: var(--foreground); font-size: .875rem; }
+.tolerance-control { display: grid; grid-template-columns: 1fr auto; gap: 3px 10px; width: min(100%, 285px); font-size: .8125rem; }
+.tolerance-control output, .tolerance-control label { font-weight: 650; }
+.tolerance-control input, .tolerance-control p { grid-column: 1 / -1; }
+.tolerance-control input { margin: 0; width: 100%; accent-color: var(--foreground); }
 .harmony-list button { min-height: 31px; padding: 0 8px; }
 .anchor-label { font: 650 .8rem ui-monospace, Consolas, monospace; }
 .anchor-label { display: inline-flex; gap: 6px; align-items: center; }

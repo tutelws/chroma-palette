@@ -28,44 +28,23 @@ const PaletteHarmony = (() => {
     return [...unique.values()];
   }
 
-  function createMatcher(mode, anchor, related = [], lightness) {
+  function createMatcher(mode, anchor, lightness, tolerance = Chroma.defaultTolerance) {
     if (mode === 'exact') return hex => hex;
-    if (mode === 'wide') return (hex, shade) => {
+    return (hex, shade) => {
       const source = Chroma.fromHex(hex);
-      const pick = shade === undefined || shade === source.l ? source : {
-        ...source, l: shade, c: Math.min(source.c, Chroma.maxChroma(shade, source.h))
-      };
-      const fitted = Chroma.quantize(pick, mode, anchor);
+      const level = shade ?? (lightness?.length ? Chroma.closestStep(lightness, source.l) : undefined);
+      const fitted = Chroma.quantize(source, mode, anchor, tolerance, level);
       return fitted === source ? hex : Chroma.toHex(fitted);
-    };
-    const references = referenceHues(mode, related);
-    const palette = candidates(mode, anchor, lightness).map(color => ({
-      color,
-      penalty: .006 * Math.min(1, hueMismatch(color, references) / 75)
-    }));
-    return (hex, lightness) => {
-      const lab = labOf(hex);
-      let closest;
-      let distance = Infinity;
-      for (const { color, penalty } of palette) {
-        if (lightness !== undefined && color.l !== lightness) continue;
-        const delta = distanceSquared(lab, color.lab) + penalty;
-        if (delta >= distance) continue;
-        closest = color;
-        distance = delta;
-      }
-      return closest?.hex ?? hex;
     };
   }
 
-  function match(colors, mode, anchor) {
-    const closest = createMatcher(mode, anchor);
+  function match(colors, mode, anchor, tolerance) {
+    const closest = createMatcher(mode, anchor, undefined, tolerance);
     return colors.map(hex => closest(hex));
   }
 
-  function wideCandidates(anchor, existing, random) {
-    const bands = Chroma.wideBands(anchor);
-    const accents = bands.filter(({ h }) => angleDistance(h, anchor.h) > 70);
+  function wideCandidates(anchor, existing, random, tolerance) {
+    const accents = Chroma.harmonyPoints('wide', anchor).filter(({ h }) => angleDistance(h, anchor.h) > 70);
     const chromatic = existing.map(Chroma.fromHex).filter(color => color.c > .10 && (anchor.c < .018 || angleDistance(color.h, anchor.h) > 65));
     const accent = chromatic.length ? chromatic[Math.floor(random() * chromatic.length)].h
       : accents.length ? accents[Math.floor(random() * accents.length)].h : random() * 360;
@@ -78,7 +57,7 @@ const PaletteHarmony = (() => {
         const ceiling = Chroma.maxChroma(l, h);
         const c = role === 'accent' ? ceiling * (.62 + random() * .35)
           : Math.min(ceiling, role === 'neutral' ? random() * .052 : .042 + random() * .088);
-        const color = Chroma.quantize({ l, c, h }, 'wide', anchor);
+        const color = Chroma.quantize({ l, c, h }, 'wide', anchor, tolerance);
         const hex = Chroma.toHex(color);
         if (!options.has(hex)) options.set(hex, { ...color, hex, lab: labOf(hex), radius: ceiling ? color.c / ceiling : 0, role });
       }
@@ -86,7 +65,7 @@ const PaletteHarmony = (() => {
     return [...options.values()];
   }
 
-  function generate(previousColors, mode, { anchorHex, related = [], random = Math.random } = {}) {
+  function generate(previousColors, mode, { anchorHex, related = [], random = Math.random, tolerance = Chroma.defaultTolerance } = {}) {
     if (!previousColors.length) return [];
     const result = [];
     if (!anchorHex) {
@@ -102,7 +81,7 @@ const PaletteHarmony = (() => {
     const existing = [anchorHex, ...otherColors];
     const used = new Set(existing);
     const existingLab = existing.map(labOf);
-    const all = mode === 'wide' ? wideCandidates(anchor, existing, random) : candidates(mode, anchor);
+    const all = mode === 'wide' ? wideCandidates(anchor, existing, random, tolerance) : candidates(mode, anchor);
     const usable = all.filter(({ l, radius }) => l >= .23 && l <= .955 && (mode === 'wide' || radius === 0 || radius >= .38));
     const pool = (usable.length ? usable : all).map(color => {
       return {

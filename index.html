@@ -7,13 +7,13 @@
   <meta name="description" content="Build a color palette with a harmony-guided color wheel and preview it against any background.">
   <title>Chroma — Palette editor</title>
   <link rel="icon" href="favicon.svg?v=1" type="image/svg+xml" sizes="any">
-  <link rel="stylesheet" href="styles.css?v=18">
-  <script defer src="color.js?v=17"></script>
+  <link rel="stylesheet" href="styles.css?v=19">
+  <script defer src="color.js?v=19"></script>
   <script defer src="color-names-data.js?v=14.51.0"></script>
   <script defer src="color-names.js?v=7"></script>
   <script defer src="wheel.js?v=11"></script>
-  <script defer src="palette-harmony.js?v=16"></script>
-  <script defer src="palette.js?v=18"></script>
+  <script defer src="palette-harmony.js?v=19"></script>
+  <script defer src="palette.js?v=19"></script>
 </head>
 <body>
   <header class="topbar">
@@ -38,8 +38,25 @@
         <button type="button" data-mode="triad">Triadic</button>
         <button type="button" data-mode="mono">Monochromatic</button>
         <button type="button" data-mode="exact">Exact</button>
+        <select class="harmony-select" id="more-harmonies" aria-label="More harmonies">
+          <option value="">More harmonies</option>
+          <optgroup label="Complementary variants">
+            <option value="split">Split complementary</option><option value="doubleSplit">Double split complementary</option>
+            <option value="accented">Accented analogous</option><option value="adjacentComplement">Adjacent complementary</option>
+          </optgroup>
+          <optgroup label="Geometric and tonal">
+            <option value="rectangle">Rectangular tetrad</option><option value="square">Square tetrad</option>
+            <option value="pentad">Triad + black and white</option><option value="hexad">Hexadic</option>
+            <option value="halfCircle">Half-circle</option><option value="artist">Artist wheel</option><option value="neutral">Neutrals</option>
+          </optgroup>
+        </select>
       </div>
       <div id="anchor-slot"></div>
+      <div class="tolerance-control">
+        <label for="tolerance">Allowed tolerance</label><output id="tolerance-value" for="tolerance"></output>
+        <input id="tolerance" type="range" min="0" max="100" value="75" aria-describedby="tolerance-help">
+        <p id="tolerance-help">Wider hue ranges and finer lightness steps.</p>
+      </div>
     </div>
     <section aria-labelledby="palette-title">
       <div class="section-heading">
@@ -61,6 +78,7 @@
           <span id="marker" class="marker" aria-hidden="true" hidden></span>
         </div>
         <p id="wheel-help" class="wheel-help"></p>
+        <details id="point-key" class="point-key" hidden><summary>Harmony points</summary><ul id="point-list"></ul></details>
         <div class="range-field">
           <label for="lightness">Lightness</label><output id="lightness-value" for="lightness"></output>
           <input id="lightness" type="range" min="0" max="100" value="68" aria-describedby="lightness-help">

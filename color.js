@@ -1,14 +1,34 @@
 const Chroma = (() => {
   const turns = {
-    wide: [0, 30, 90, 120, 150, 180, 210, 240, 270, 330],
+    wide: [],
     analogous: [-30, 0, 30],
     complementary: [0, 180],
     triad: [0, 120, 240],
     mono: [0],
+    split: [0, 150, 210],
+    doubleSplit: [0, 30, 150, 210, 330],
+    accented: [0, 30, 180, 330],
+    adjacentComplement: [0, 90, 180],
+    rectangle: [0, 60, 180, 240],
+    square: [0, 90, 180, 270],
+    pentad: [0, 120, 240],
+    hexad: [0, 60, 120, 180, 240, 300],
+    halfCircle: [0, 45, 90, 270, 315],
+    artist: [],
+    neutral: [],
     exact: []
   };
-  // Full-chroma zones for close hues, complements, and split or triadic accents.
-  const wideZones = [[0, 44, 25], [90, 13, 22], [120, 25, 24], [180, 39, 24], [240, 25, 24], [270, 13, 22]];
+  const ruleNames = {
+    analogous: 'Analogous', complementary: 'Complementary', triad: 'Triadic', mono: 'Monochromatic',
+    split: 'Split complementary', doubleSplit: 'Double split complementary', accented: 'Accented analogous',
+    adjacentComplement: 'Adjacent complementary', rectangle: 'Rectangular tetrad', square: 'Square tetrad',
+    pentad: 'Triad + black and white', hexad: 'Hexadic', halfCircle: 'Half-circle', neutral: 'Neutrals'
+  };
+  // OKLCH hue landmarks for the twelve sectors of a traditional red–yellow–blue wheel.
+  const artistHues = [27, 36, 59, 78, 95, 125, 144, 182, 266, 289, 318, 368, 387];
+  const artistRules = ['analogous', 'complementary', 'split', 'triad', 'rectangle', 'square', 'hexad'];
+  const defaultTolerance = 75;
+  const pointCache = new Map();
   const tau = Math.PI * 2;
   const chromaSteps = [0, .14, .26, .38, .50, .62, .74, .86, 1];
   const clamp = (value, min = 0, max = 1) => Math.min(max, Math.max(min, value));
@@ -81,56 +101,89 @@ const Chroma = (() => {
     return toHex({ l: light, c: Math.min(c, maxChroma(light, h)), h });
   }
 
+  function artistHue(hue, turn) {
+    const h = hue < artistHues[0] ? hue + 360 : hue;
+    const index = artistHues.findIndex((value, position) => position < 12 && h >= value && h < artistHues[position + 1]);
+    const fraction = (h - artistHues[index]) / (artistHues[index + 1] - artistHues[index]);
+    const position = wrap((index + fraction) * 30 + turn) / 30;
+    const sector = Math.floor(position);
+    return wrap(artistHues[sector] + (position - sector) * (artistHues[sector + 1] - artistHues[sector]));
+  }
+
+  function harmonyPoints(mode, anchor) {
+    if (!anchor || anchor.c < .004 || mode === 'exact' || mode === 'neutral') return [];
+    const key = `${mode}:${anchor.h}`;
+    if (pointCache.has(key)) return pointCache.get(key);
+    const points = [];
+    function add(hue, name) {
+      const point = points.find(({ h }) => hueDistance(h, hue) < 3);
+      if (!point) points.push({ h: hue, rules: [name] });
+      else if (!point.rules.includes(name)) point.rules.push(name);
+    }
+    if (mode !== 'artist') {
+      const schemes = mode === 'wide' ? Object.keys(ruleNames).filter(rule => rule !== 'neutral') : [mode];
+      for (const scheme of schemes) {
+        for (const turn of turns[scheme]) add(wrap(anchor.h + turn), ruleNames[scheme]);
+      }
+      if (mode === 'wide') add(wrap(anchor.h + 300), 'Rectangular tetrad');
+    }
+    if (mode === 'wide' || mode === 'artist') {
+      for (const scheme of artistRules) {
+        for (const turn of turns[scheme]) add(artistHue(anchor.h, turn), `Artist wheel: ${ruleNames[scheme]}`);
+      }
+      add(artistHue(anchor.h, 300), 'Artist wheel: Rectangular tetrad');
+    }
+    points.sort((a, b) => a.h - b.h);
+    if (pointCache.size >= 96) pointCache.delete(pointCache.keys().next().value);
+    pointCache.set(key, points);
+    return points;
+  }
+
   function angles(mode, anchor) {
-    // An achromatic reference has no meaningful hue.
-    return anchor.c < .004 ? [] : turns[mode].map(turn => wrap(anchor.h + turn));
+    return harmonyPoints(mode, anchor).map(point => point.h);
   }
 
-  function wideBands(anchor) {
-    return anchor.c < .018 ? [] : wideZones.map(([offset, width, fade]) => ({ h: wrap(anchor.h + offset), width, fade }));
+  const hueTolerance = tolerance => clamp(tolerance, 0, 100) * .23;
+  const neutralLimit = tolerance => .004 + clamp(tolerance, 0, 100) * .0009;
+
+  function nearestPoint(color, points) {
+    return points.reduce((closest, point) => hueDistance(point.h, color.h) < hueDistance(closest.h, color.h) ? point : closest);
   }
 
-  function wideGuidance(color, anchor) {
-    const bands = wideBands(anchor);
-    if (!bands.length) return { open: true, limit: Infinity };
-    const strength = bands.reduce((best, { h, width, fade }) => {
-      const t = clamp(1 - (hueDistance(h, color.h) - width) / fade);
-      return Math.max(best, t * t * (3 - 2 * t));
-    }, 0);
-    const quiet = .075 + .055 * clamp(Math.abs(color.l - anchor.l) / .42);
-    const limit = quiet + (.4 - quiet) * strength;
-    return { zone: strength === 1, muted: color.c <= quiet, softened: color.c > limit + .0015, limit };
-  }
-
-  function lightnessSteps(anchor) {
-    const steps = [];
+  function lightnessSteps(anchor, tolerance = 0) {
+    if (tolerance >= 100) return [];
+    const keys = [0];
     for (let offset = -6; offset <= 6; offset += 1) {
       const lightness = anchor.l + offset * .15;
-      if (lightness >= 0 && lightness <= 1) steps.push(lightness);
+      if (lightness > .035 && lightness < .965) keys.push(lightness);
     }
-    return steps;
+    keys.push(1);
+    const divisions = 2 ** Math.floor(tolerance / 25);
+    return keys.slice(0, -1).flatMap((key, index) => {
+      return Array.from({ length: divisions }, (_, i) => key + (keys[index + 1] - key) * i / divisions);
+    }).concat(1);
   }
 
   function closestStep(steps, value) {
     return steps.reduce((closest, step) => Math.abs(step - value) < Math.abs(closest - value) ? step : closest);
   }
 
-  function quantize(color, mode, anchor) {
+  function quantize(color, mode, anchor, tolerance = defaultTolerance, forcedLightness) {
     if (!anchor || mode === 'exact') return color;
-    if (mode === 'wide') {
-      const guidance = wideGuidance(color, anchor);
-      return guidance.softened ? { ...color, c: guidance.limit } : color;
+    const steps = forcedLightness === undefined ? lightnessSteps(anchor, tolerance) : [];
+    const l = forcedLightness ?? (steps.length ? closestStep(steps, color.l) : color.l);
+    const points = harmonyPoints(mode, anchor);
+    const quiet = mode === 'wide' || mode === 'neutral' ? neutralLimit(tolerance) : .004;
+    let h = color.h;
+    let c = mode === 'neutral' ? Math.min(color.c, quiet) : color.c;
+    if (mode === 'mono' && !points.length) c = 0;
+    if (points.length && c > quiet) {
+      const target = nearestPoint(color, points).h;
+      const delta = wrap(color.h - target + 180) - 180;
+      if (Math.abs(delta) > hueTolerance(tolerance)) h = wrap(target + Math.sign(delta) * hueTolerance(tolerance));
     }
-    const lightness = closestStep(lightnessSteps(anchor), color.l);
-    const hues = angles(mode, anchor);
-    if (!hues.length || color.c < .004) return { ...color, l: lightness, c: 0 };
-
-    const hue = hues.reduce((closest, option) => {
-      const distance = option => hueDistance(option, color.h);
-      return distance(option) < distance(closest) ? option : closest;
-    });
-    const radius = closestStep(chromaSteps, radiusOf(color));
-    return wheelColor(lightness, hue, radius);
+    if (h === color.h && l === color.l && c === color.c) return color;
+    return { l, h, c: Math.min(c, maxChroma(l, h)) };
   }
 
   function inkFor(hex) {
@@ -139,7 +192,7 @@ const Chroma = (() => {
     return luminance > .179 ? '#000000' : '#FFFFFF';
   }
 
-  return { turns, tau, chromaSteps, clamp, wrap, fromHex, maxChroma, toRgb, toHex, toLab, wheelColor, radiusOf, angles, wideBands, wideGuidance, lightnessSteps, closestStep, quantize, inkFor, invertLightness };
+  return { turns, ruleNames, defaultTolerance, tau, chromaSteps, clamp, wrap, fromHex, maxChroma, toRgb, toHex, toLab, wheelColor, radiusOf, angles, harmonyPoints, nearestPoint, hueTolerance, neutralLimit, lightnessSteps, closestStep, quantize, inkFor, invertLightness };
 })();
 
 if (typeof module !== 'undefined') module.exports = Chroma;

@@ -654,6 +654,13 @@
       background.custom = true;
     }
 
+    function retuneBackground() {
+      const current = displayedHex();
+      const closest = snappedHex(current);
+      if (closest !== current) setBackground(closest);
+      renderBackground();
+    }
+
     function applyBackground(hex, requestedLightness) {
       clearBackgroundError();
       setBackground(snappedHex(hex, requestedLightness));
@@ -703,7 +710,7 @@
       rangeColor = null;
       clearBackgroundError();
       backgroundPicker.reset();
-      renderBackground();
+      retuneBackground();
       save();
     });
     nightMode.addEventListener('change', () => {
@@ -719,14 +726,7 @@
     });
     renderBackground();
     return {
-      retuneBackground() {
-        const current = displayedHex();
-        const closest = snappedHex(current);
-        if (closest !== current) {
-          setBackground(closest);
-          renderBackground();
-        }
-      },
+      retuneBackground,
       refreshBackground() {
         background = state.background;
         rangeColor = null;

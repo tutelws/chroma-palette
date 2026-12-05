@@ -596,25 +596,33 @@
   }
 
   function renderWideFeedback(swatch, color, reference) {
-    wideFeedback.hidden = true;
-    if (state.mode !== 'wide' || !swatch || swatch.locked || !color || !reference) return null;
     const points = Chroma.harmonyPoints('wide', reference);
-    if (!points.length) return 'Neutral reference';
-    if (swatch.input && swatch.input !== swatch.hex) {
+    if (color && points.length && swatch.input && swatch.input !== swatch.hex) {
       const wanted = rawPoint ?? Chroma.fromHex(swatch.input);
       const gridColor = Chroma.quantize(wanted, 'wide', reference, state.tolerance);
       const jointFit = manualPicker(reference).fit(wanted);
       if ([jointFit, gridColor].some(fitted => fitted !== wanted && Chroma.toHex(fitted) === swatch.hex)) {
-        const change = document.createElement('code');
-        change.textContent = `${swatch.input} → ${swatch.hex}`;
-        wideFeedback.replaceChildren(change, Chroma.toHex(gridColor) === swatch.hex
-          ? ' · Adjusted to the snapping grid' : ' · Adjusted for locked colors');
-        wideFeedback.hidden = false;
+        showColorAdjustment(`${swatch.input} → ${swatch.hex}`, Chroma.toHex(gridColor) === swatch.hex
+          ? 'Adjusted to the snapping grid' : 'Adjusted for locked colors');
         return 'Adjusted to tolerance';
       }
     }
+    clearColorAdjustment();
+    if (!color) return null;
+    if (!points.length) return 'Neutral reference';
     if (Chroma.isNeutralTint(color, state.tolerance)) return 'Neutral tone';
     return Chroma.nearestPoint(color, points).rules[0];
+  }
+
+  function showColorAdjustment(change, reason) {
+    if (wideFeedback.firstElementChild?.textContent === change && wideFeedback.lastChild?.textContent.trim() === reason) return;
+    const hex = document.createElement('code');
+    hex.textContent = change;
+    wideFeedback.replaceChildren(hex, ` ${reason}`);
+  }
+
+  function clearColorAdjustment() {
+    if (wideFeedback.hasChildNodes()) wideFeedback.replaceChildren();
   }
 
   function renderWheel(reference, color, readOnly) {
@@ -634,7 +642,7 @@
         : 'Rim dots mark hue rules. Inner dots mark saturation. The arcs show allowed hue ranges.';
     }
     else if (reference) help = reference.c < .004 ? 'Adjust lightness to pick a shade of gray.' : 'The guides show where colors snap.';
-    if (!reference || readOnly || state.mode !== 'wide') wideFeedback.hidden = true;
+    if (!reference || readOnly || state.mode !== 'wide') clearColorAdjustment();
     const recommended = readOnly ? [] : manualPicker(reference)?.recommended ?? [];
     if (recommended.length) help = 'Outlined rim dots show hues favored by your locked colors. All dots are selectable.';
     element('wheel-help').textContent = help;

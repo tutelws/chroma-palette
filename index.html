@@ -7,13 +7,13 @@
   <meta name="description" content="Build a color palette with a harmony-guided color wheel and preview it against any background.">
   <title>Chroma — Palette editor</title>
   <link rel="icon" href="favicon.svg?v=1" type="image/svg+xml" sizes="any">
-  <link rel="stylesheet" href="styles.css?v=22">
+  <link rel="stylesheet" href="styles.css?v=23">
   <script defer src="color.js?v=20"></script>
   <script defer src="color-names-data.js?v=14.51.0"></script>
   <script defer src="color-names.js?v=7"></script>
   <script defer src="wheel.js?v=11"></script>
   <script defer src="palette-harmony.js?v=20"></script>
-  <script defer src="palette.js?v=21"></script>
+  <script defer src="palette.js?v=22"></script>
 </head>
 <body>
   <header class="topbar">
@@ -79,18 +79,18 @@
           <div id="lightness-ticks" class="lightness-ticks" aria-hidden="true" hidden></div>
           <p id="lightness-help" class="lightness-help" hidden>Steps follow the anchor’s lightness.</p>
         </div>
+        <details id="point-key" class="point-key" hidden><summary>Harmony points</summary><ul id="point-list"></ul></details>
       </div>
       <div class="settings">
         <h2 id="selected-title"></h2>
         <div class="hex-field"><label for="hex">HEX</label><input id="hex" spellcheck="false" autocomplete="off" maxlength="7" placeholder="#000000" aria-describedby="value-message"></div>
         <p id="value-message" class="value-message" hidden></p>
-        <p id="wide-feedback" class="wide-feedback" role="status" hidden></p>
         <div class="tolerance-control">
           <label for="tolerance">Snapping tolerance</label><output id="tolerance-value" for="tolerance"></output>
           <input id="tolerance" type="range" min="0" max="100" value="75" aria-describedby="tolerance-help">
           <p id="tolerance-help">Higher tolerance allows more distance from the rule points.</p>
         </div>
-        <details id="point-key" class="point-key" hidden><summary>Harmony points</summary><ul id="point-list"></ul></details>
+        <p id="wide-feedback" class="wide-feedback" role="status"></p>
       </div>
     </section>
   </main>

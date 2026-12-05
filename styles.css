@@ -106,13 +106,13 @@ h3 { font-size: .95rem; font-weight: 650; }
 .swatch-copy:disabled svg { display: none; }
 .swatch-value { font: 650 clamp(.96rem, 2vw, 1.55rem)/1.1 ui-monospace, Consolas, monospace; letter-spacing: -.055em; }
 .swatch.empty .swatch-value { font: 600 .92rem 'Segoe UI', system-ui, sans-serif; letter-spacing: 0; }
-.swatch-caption { min-height: 15px; font-size: .75rem; font-weight: 600; }
+.swatch-caption { font-size: .8125rem; font-weight: 500; line-height: 1.2; overflow-wrap: anywhere; }
 .swatch-caption:empty { display: none; }
 .icon-button { display: inline-grid; place-items: center; flex: 0 0 auto; width: 28px; height: 28px; padding: 0; border: 1px solid transparent; border-radius: 4px; background: transparent; color: inherit; }
 .icon-button:hover:not(:disabled) { border-color: currentColor; }
 .swatch .icon-button svg { width: 15px; height: 15px; }
-.swatch .pin { pointer-events: auto; }
-.swatch .pin[aria-pressed='true'] { border-color: color-mix(in srgb, currentColor 44%, transparent); }
+.swatch .pin { width: 35px; height: 35px; pointer-events: auto; }
+.swatch .pin svg { width: 24px; height: 24px; stroke-width: 2.25; }
 .swatch .remove { position: absolute; inset: var(--corner-inset) var(--corner-inset) auto auto; width: var(--corner-control-size); height: var(--corner-control-size); }
 
 .editor { display: grid; grid-template-columns: 1fr 1fr; gap: clamp(26px, 5vw, 80px); margin: clamp(24px, 3.6vw, 54px) auto 0; width: min(980px, 100%); }
@@ -183,8 +183,8 @@ canvas[aria-disabled='true'] { cursor: default; }
   .swatches { --swatch-gap: 6px; --swatch-basis: 126px; }
   .swatch { height: clamp(205px, 38vh, 350px); }
   .swatch-meta { inset: auto 6px 7px; }
-  .swatch-caption { white-space: nowrap; }
-  .swatch .pin { width: 24px; height: 26px; }
+  .swatch .pin { width: 29px; height: 32px; }
+  .swatch .pin svg { width: 22px; height: 22px; }
   .editor { grid-template-columns: 1fr; }
   .wheel-stage { width: min(100%, 185px); }
   .background-wheel { width: min(100%, 145px); }

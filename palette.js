@@ -4,8 +4,8 @@
   const icons = {
     copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
     plus: '<path d="M12 5v14M5 12h14"/>',
-    lock: '<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/>',
-    unlock: '<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 7.5-2m-3.5 9v3"/>',
+    lock: '<path d="M7.5 10.5V7a4.5 4.5 0 0 1 9 0v3.5"/><path fill="currentColor" fill-rule="evenodd" stroke="none" d="M6.5 10h11a2.5 2.5 0 0 1 2.5 2.5v6a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 18.5v-6A2.5 2.5 0 0 1 6.5 10ZM12 13a1.45 1.45 0 0 0-.75 2.69V18h1.5v-2.31A1.45 1.45 0 0 0 12 13Z"/>',
+    unlock: '<rect x="4.5" y="10.5" width="15" height="10" rx="2"/><path d="M7.5 10.5V7a4.5 4.5 0 0 1 8.6-1.8M12 14v3"/>',
     close: '<path d="m7 7 10 10M17 7 7 17"/>',
     wordmark: '<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18m0-18a9 9 0 0 0 0 18M3 12h18"/>',
     background: '<rect x="3.5" y="3.5" width="17" height="17" rx="3"/><path d="m4.5 19.5 15-15"/>',
@@ -167,7 +167,8 @@
 
   function renderSwatches() {
     state.swatches.forEach((swatch, index) => {
-      const { card, select, pin, remove, copyButton, value, caption } = cards.get(swatch.id) ?? makeCard(swatch.id);
+      const parts = cards.get(swatch.id) ?? makeCard(swatch.id);
+      const { card, select, pin, remove, copyButton, value, caption } = parts;
       const current = swatch.id === state.activeId;
       card.classList.toggle('active', current);
       card.classList.toggle('empty', !swatch.hex);
@@ -175,8 +176,12 @@
       card.style.setProperty('--ink', swatch.hex ? Chroma.inkFor(swatch.hex) : 'var(--foreground)');
       const name = `Swatch ${index + 1}`;
       value.textContent = swatch.hex ?? 'Empty swatch';
-      caption.textContent = swatch.locked ? (swatch.id === anchor()?.id ? 'Harmony anchor' : 'Locked') : '';
-      select.setAttribute('aria-label', `${name}, ${value.textContent}${swatch.locked ? ', ' + caption.textContent : ''}`);
+      if (parts.namedHex !== swatch.hex) {
+        caption.textContent = swatch.hex ? ColorNames.closest(swatch.hex) : '';
+        parts.namedHex = swatch.hex;
+      }
+      const description = swatch.hex ? `${swatch.hex}, ${caption.textContent}` : value.textContent;
+      select.setAttribute('aria-label', `${name}, ${description}${swatch.locked ? ', locked' : ''}`);
       select.setAttribute('aria-pressed', current);
       copyButton.disabled = !swatch.hex;
       copyButton.setAttribute('aria-label', `Copy ${swatch.hex ?? 'HEX'} from swatch ${index + 1}`);
@@ -237,7 +242,7 @@
         picker.className = 'anchor-picker';
         const dropdown = document.createElement('select');
         dropdown.className = 'anchor-select';
-        dropdown.setAttribute('aria-label', 'Harmony anchor');
+        dropdown.setAttribute('aria-label', 'Reference color');
         for (const swatch of locks) {
           const index = state.swatches.indexOf(swatch) + 1;
           dropdown.add(new Option(`${swatch.hex} · ${index}`, swatch.id));

@@ -6,7 +6,10 @@
     plus: '<path d="M12 5v14M5 12h14"/>',
     lock: '<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/>',
     unlock: '<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 7.5-2m-3.5 9v3"/>',
-    close: '<path d="m7 7 10 10M17 7 7 17"/>'
+    close: '<path d="m7 7 10 10M17 7 7 17"/>',
+    wordmark: '<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18m0-18a9 9 0 0 0 0 18M3 12h18"/>',
+    background: '<rect x="3.5" y="3.5" width="17" height="17" rx="3"/><path d="m4.5 19.5 15-15"/>',
+    moon: '<path d="M20.8 13A8.9 8.9 0 0 1 11 3.2a9 9 0 1 0 9.8 9.8Z"/>'
   };
   const element = id => document.getElementById(id);
   const icon = name => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[name]}</svg>`;
@@ -15,9 +18,10 @@
   const storageKey = 'chroma-palette-v1';
   const paletteVersion = 2;
   const defaultMode = 'wide';
+  const defaultBackground = () => ({ hex: '#F3F3F1', night: false, editedAtNight: false });
   const initial = () => ({
     swatches: ['#A98AF2', '#F19B93', '#818DEB'].map((hex, index) => ({ id: index + 1, hex, input: hex, locked: false })),
-    activeId: 1, anchorId: null, mode: defaultMode, nextId: 4, version: paletteVersion
+    activeId: 1, anchorId: null, mode: defaultMode, nextId: 4, version: paletteVersion, background: defaultBackground()
   });
   const isHex = value => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
 
@@ -29,6 +33,7 @@
         saved.version = paletteVersion;
         if (!saved.swatches.some(swatch => swatch.id === saved.activeId)) saved.activeId = saved.swatches[0].id;
         saved.nextId = saved.swatches.reduce((id, swatch) => Math.max(id, swatch.id + 1), 1);
+        if (!isHex(saved.background?.hex)) saved.background = defaultBackground();
         return saved;
       }
     } catch {}
@@ -42,7 +47,6 @@
   const anchorColor = () => anchor() ? Chroma.fromHex(anchor().hex) : null;
   const swatches = element('swatches');
   const wheel = element('wheel');
-  const context = wheel.getContext('2d');
   const hexField = element('hex');
   const range = element('lightness');
   const marker = element('marker');
@@ -52,13 +56,17 @@
   const valueMessage = element('value-message');
   const harmonyButtons = [...element('harmonies').querySelectorAll('button')];
   const cards = new Map();
-  let pointerId = null;
   let rawPoint = null;
   let shade = .68;
-  let lastDrawn;
   let guideKey;
   let anchorKey;
   let toastTimer;
+  const picker = ColorWheel.attach(wheel, {
+    getLightness: () => shade,
+    getColor: () => active().hex ? Chroma.fromHex(active().hex) : null,
+    onPick(color) { rawPoint = color; applyColor(color); },
+    onReset() { rawPoint = null; intent.hidden = true; }
+  });
 
   function save() {
     try { localStorage.setItem(storageKey, JSON.stringify(state)); } catch {}
@@ -76,7 +84,7 @@
 
   function select(id, focus = false) {
     state.activeId = id;
-    rawPoint = null;
+    picker.reset();
     shade = active().hex ? Chroma.fromHex(active().hex).l : .68;
     clearHexError();
     render();
@@ -113,43 +121,48 @@
   function makeCard(id) {
     const card = document.createElement('div');
     card.className = 'swatch';
-    card.innerHTML = `<button type="button" class="swatch-select"><span class="swatch-value"></span><span class="swatch-caption"></span></button><div class="swatch-buttons"><button type="button" class="icon-button pin"></button><button type="button" class="icon-button remove">${icon('close')}</button></div>`;
+    card.innerHTML = `<button type="button" class="swatch-select"></button><button type="button" class="icon-button remove">${icon('close')}</button><div class="swatch-meta"><div class="swatch-name"><button type="button" class="swatch-copy"><span class="swatch-value"></span>${icon('copy')}</button><span class="swatch-caption"></span></div><button type="button" class="icon-button pin"></button></div>`;
     const selectButton = card.querySelector('.swatch-select');
     const pin = card.querySelector('.pin');
     const remove = card.querySelector('.remove');
+    const copyButton = card.querySelector('.swatch-copy');
     selectButton.addEventListener('click', () => select(id));
     pin.addEventListener('click', () => toggleLock(id));
     remove.addEventListener('click', () => deleteSwatch(id));
+    copyButton.addEventListener('click', () => {
+      const hex = state.swatches.find(swatch => swatch.id === id)?.hex;
+      if (hex) copy(hex);
+    });
     swatches.append(card);
-    const parts = { card, select: selectButton, pin, remove, value: card.querySelector('.swatch-value'), caption: card.querySelector('.swatch-caption') };
+    const parts = { card, select: selectButton, pin, remove, copyButton, value: card.querySelector('.swatch-value'), caption: card.querySelector('.swatch-caption') };
     cards.set(id, parts);
     return parts;
   }
 
   function renderSwatches() {
     state.swatches.forEach((swatch, index) => {
-      const { card, select, pin, remove, value, caption } = cards.get(swatch.id) ?? makeCard(swatch.id);
+      const { card, select, pin, remove, copyButton, value, caption } = cards.get(swatch.id) ?? makeCard(swatch.id);
       const current = swatch.id === state.activeId;
-      const ink = swatch.hex ? Chroma.inkFor(swatch.hex) : '#212039';
       card.classList.toggle('active', current);
       card.classList.toggle('empty', !swatch.hex);
-      card.style.setProperty('--color', swatch.hex ?? '#f0eff6');
-      card.style.setProperty('--ink', ink);
-      card.style.setProperty('--over', ink === '#FFFFFF' ? '#00000031' : '#ffffff55');
-      card.style.setProperty('--hover', ink === '#FFFFFF' ? '#00000055' : '#ffffff90');
-      const name = `Образец ${index + 1}`;
-      value.textContent = swatch.hex ?? 'Пустой образец';
-      caption.textContent = swatch.locked ? (swatch.id === anchor()?.id ? 'Цвет-опора' : 'Закреплён') : name;
+      card.style.setProperty('--color', swatch.hex ?? 'transparent');
+      card.style.setProperty('--ink', swatch.hex ? Chroma.inkFor(swatch.hex) : 'var(--foreground)');
+      const name = `Swatch ${index + 1}`;
+      value.textContent = swatch.hex ?? 'Empty swatch';
+      caption.textContent = swatch.locked ? (swatch.id === anchor()?.id ? 'Harmony anchor' : 'Locked') : '';
       select.setAttribute('aria-label', `${name}, ${value.textContent}${swatch.locked ? ', ' + caption.textContent : ''}`);
       select.setAttribute('aria-pressed', current);
+      copyButton.disabled = !swatch.hex;
+      copyButton.setAttribute('aria-label', `Copy ${swatch.hex ?? 'HEX'} from swatch ${index + 1}`);
+      copyButton.title = swatch.hex ? `Copy ${swatch.hex}` : '';
       pin.disabled = !swatch.hex;
-      pin.title = swatch.locked ? 'Открепить цвет' : 'Закрепить цвет';
-      pin.setAttribute('aria-label', `${pin.title}, образец ${index + 1}`);
+      pin.title = swatch.locked ? 'Unlock color' : 'Lock color';
+      pin.setAttribute('aria-label', `${pin.title}, swatch ${index + 1}`);
       if (pin.getAttribute('aria-pressed') !== String(swatch.locked)) pin.innerHTML = icon(swatch.locked ? 'lock' : 'unlock');
       pin.setAttribute('aria-pressed', swatch.locked);
       remove.disabled = state.swatches.length === 1;
-      remove.title = 'Удалить образец';
-      remove.setAttribute('aria-label', `Удалить образец ${index + 1}`);
+      remove.title = 'Remove swatch';
+      remove.setAttribute('aria-label', `Remove swatch ${index + 1}`);
     });
     const ids = new Set(state.swatches.map(swatch => swatch.id));
     for (const [id, parts] of cards) {
@@ -157,52 +170,17 @@
       parts.card.remove();
       cards.delete(id);
     }
-    element('count').textContent = state.swatches.length;
-    element('copy-palette').disabled = !state.swatches.some(swatch => swatch.hex);
-  }
-
-  function drawWheel(light) {
-    if (lastDrawn === light) return;
-    lastDrawn = light;
-    const size = wheel.width;
-    const center = size / 2;
-    const image = context.createImageData(size, size);
-    const gamut = Array.from({ length: 720 }, (_, i) => Chroma.maxChroma(light, i / 2));
-    for (let y = 0; y < size; y += 1) {
-      for (let x = 0; x < size; x += 1) {
-        const dx = x + .5 - center;
-        const dy = y + .5 - center;
-        const radius = Math.hypot(dx, dy) / center;
-        if (radius >= 1) continue;
-        const hue = Chroma.wrap(Math.atan2(dy, dx) / Chroma.tau * 360);
-        const chroma = gamut[Math.floor(hue * 2)] * radius;
-        const [r, g, b] = Chroma.toRgb({ l: light, c: chroma, h: hue });
-        const offset = (y * size + x) * 4;
-        image.data[offset] = r;
-        image.data[offset + 1] = g;
-        image.data[offset + 2] = b;
-        image.data[offset + 3] = Math.min(255, (1 - radius) * center * 255);
-      }
-    }
-    context.putImageData(image, 0, 0);
-  }
-
-  function showPoint(node, color) {
-    node.hidden = !color;
-    if (!color) return;
-    const angle = color.h / 360 * Chroma.tau;
-    const radius = Chroma.radiusOf(color) * 50;
-    node.style.left = `${50 + radius * Math.cos(angle)}%`;
-    node.style.top = `${50 + radius * Math.sin(angle)}%`;
   }
 
   function renderWheel(reference, color, readOnly) {
-    drawWheel(Math.round(shade * 100) / 100);
+    picker.draw();
     wheel.setAttribute('aria-disabled', readOnly);
     const mode = element('mode');
-    mode.textContent = reference ? 'С привязкой' : 'Свободный выбор';
-    mode.classList.toggle('on', Boolean(reference));
-    element('wheel-help').textContent = readOnly ? 'Открепите образец, чтобы изменить его' : reference ? (reference.c < .004 ? 'Светлота регулирует оттенок серого' : 'Пунктир показывает разрешённые оттенки') : 'Нажмите на круг или перетащите точку';
+    mode.textContent = reference ? 'Harmony snap' : 'Free pick';
+    let help = 'Click or drag to pick a color.';
+    if (readOnly) help = 'Unlock this swatch to edit its color.';
+    else if (reference) help = reference.c < .004 ? 'Adjust lightness to pick a shade of gray.' : 'The guides show where colors snap.';
+    element('wheel-help').textContent = help;
     const hues = reference ? Chroma.angles(state.mode, reference) : [];
     const key = readOnly ? '' : hues.join(',');
     if (key !== guideKey) {
@@ -214,9 +192,9 @@
         return ray;
       })));
     }
-    showPoint(marker, color);
+    ColorWheel.positionMarker(marker, color);
     if (color) marker.style.background = active().hex;
-    showPoint(intent, reference && rawPoint && !readOnly ? rawPoint : null);
+    ColorWheel.positionMarker(intent, reference && rawPoint && !readOnly ? rawPoint : null);
   }
 
   function renderAnchor(reference) {
@@ -239,7 +217,7 @@
         picker.className = 'anchor-picker';
         const dropdown = document.createElement('select');
         dropdown.className = 'anchor-select';
-        dropdown.setAttribute('aria-label', 'Цвет-опора');
+        dropdown.setAttribute('aria-label', 'Harmony anchor');
         for (const swatch of locks) {
           const index = state.swatches.indexOf(swatch) + 1;
           dropdown.add(new Option(`${swatch.hex} · ${index}`, swatch.id));
@@ -255,10 +233,10 @@
         anchorSlot.append(picker);
       }
     }
-    let help = 'Закрепите образец, чтобы включить привязку.';
-    if (reference?.c < .004) help = 'Серая опора даёт оттенки серого.';
-    else if (reference && state.mode === 'wide') help = 'На круге доступны соседние оттенки и контрастные акценты.';
-    else if (reference) help = 'Свободные образцы подстраиваются под цвет-опору.';
+    let help = 'Lock a swatch to enable harmony snapping.';
+    if (reference?.c < .004) help = 'A gray anchor gives you shades of gray.';
+    else if (reference && state.mode === 'wide') help = 'Pick neighboring hues or contrasting accents.';
+    else if (reference) help = 'Unlocked swatches follow the harmony anchor.';
     element('harmony-help').textContent = help;
     harmonyButtons.forEach(button => button.setAttribute('aria-pressed', button.dataset.mode === state.mode));
   }
@@ -272,12 +250,10 @@
     renderAnchor(reference);
     hexField.value = swatch.hex ?? '';
     hexField.disabled = swatch.locked;
-    element('copy-color').disabled = !swatch.hex;
-    element('value-chip').style.background = swatch.hex ?? '';
     range.disabled = swatch.locked;
     range.value = Math.round(shade * 100);
     element('lightness-value').textContent = `${range.value}%`;
-    element('selected-title').textContent = `Образец ${state.swatches.indexOf(swatch) + 1}`;
+    element('selected-title').textContent = `Swatch ${state.swatches.indexOf(swatch) + 1}`;
   }
 
   function clearHexError() {
@@ -286,7 +262,7 @@
   }
 
   function refresh() {
-    rawPoint = null;
+    picker.reset();
     if (active().hex) shade = Chroma.fromHex(active().hex).l;
     clearHexError();
     render();
@@ -305,55 +281,27 @@
     save();
   }
 
-  function applyPoint(event) {
-    const bounds = wheel.getBoundingClientRect();
-    const dx = (event.clientX - bounds.left) / bounds.width * 2 - 1;
-    const dy = (event.clientY - bounds.top) / bounds.height * 2 - 1;
-    const hue = Math.atan2(dy, dx) / Chroma.tau * 360;
-    rawPoint = Chroma.wheelColor(shade, hue, Chroma.clamp(Math.hypot(dx, dy)));
-    applyColor(rawPoint);
+  function normalizeHex(input) {
+    let value = input.trim().replace(/^#/, '').toUpperCase();
+    if (/^[0-9A-F]{3}$/.test(value)) value = [...value].map(letter => letter.repeat(2)).join('');
+    return '#' + value;
   }
-
-  wheel.addEventListener('pointerdown', event => {
-    if (event.button !== 0 || pointerId !== null || active().locked) return;
-    pointerId = event.pointerId;
-    wheel.setPointerCapture(pointerId);
-    applyPoint(event);
-  });
-  wheel.addEventListener('pointermove', event => { if (pointerId === event.pointerId) applyPoint(event); });
-  wheel.addEventListener('lostpointercapture', () => {
-    pointerId = null;
-    rawPoint = null;
-    intent.hidden = true;
-  });
-  wheel.addEventListener('blur', () => { rawPoint = null; intent.hidden = true; });
-  wheel.addEventListener('keydown', event => {
-    const keys = { ArrowLeft: [-5, 0], ArrowRight: [5, 0], ArrowDown: [0, -.06], ArrowUp: [0, .06] };
-    const delta = keys[event.key];
-    if (!Array.isArray(delta) || active().locked) return;
-    event.preventDefault();
-    const previous = rawPoint ?? (active().hex ? Chroma.fromHex(active().hex) : Chroma.wheelColor(shade, 0, .5));
-    rawPoint = Chroma.wheelColor(shade, previous.h + delta[0], Chroma.clamp(Chroma.radiusOf(previous) + delta[1]));
-    applyColor(rawPoint);
-  });
 
   function commitHex() {
     const swatch = active();
     if (swatch.locked) return;
-    let value = hexField.value.trim().replace(/^#/, '').toUpperCase();
-    if (!value && !swatch.hex) {
+    const hex = normalizeHex(hexField.value);
+    if (hex === '#' && !swatch.hex) {
       clearHexError();
       return;
     }
-    if (/^[0-9A-F]{3}$/.test(value)) value = [...value].map(letter => letter.repeat(2)).join('');
-    const hex = '#' + value;
     if (!isHex(hex)) {
       hexField.setAttribute('aria-invalid', 'true');
-      valueMessage.textContent = 'Введите HEX из 3 или 6 символов.';
+      valueMessage.textContent = 'Enter a HEX value with 3 or 6 digits.';
       valueMessage.hidden = false;
       return;
     }
-    rawPoint = null;
+    picker.reset();
     if (hex !== swatch.hex) applyColor(Chroma.fromHex(hex), hex);
     else { clearHexError(); hexField.value = hex; }
   }
@@ -366,7 +314,7 @@
   range.addEventListener('input', () => {
     const value = Number(range.value) / 100;
     const swatch = active();
-    rawPoint = null;
+    picker.reset();
     if (!swatch.hex) { shade = value; render(); return; }
     const previous = Chroma.fromHex(swatch.input ?? swatch.hex);
     applyColor(Chroma.wheelColor(value, previous.h, Chroma.radiusOf(previous)));
@@ -394,7 +342,7 @@
   async function copy(value) {
     try {
       await navigator.clipboard.writeText(value);
-      toast('HEX скопирован');
+      toast(`${value} copied`);
     } catch {
       const field = document.createElement('textarea');
       field.value = value;
@@ -406,11 +354,116 @@
       try { copied = document.execCommand('copy'); } catch {}
       field.remove();
       focused?.focus({ preventScroll: true });
-      toast(copied ? 'HEX скопирован' : 'Браузер не разрешил копирование');
+      toast(copied ? `${value} copied` : 'Clipboard access is unavailable');
     }
   }
 
-  element('copy-color').addEventListener('click', () => { if (active().hex) copy(active().hex); });
-  element('copy-palette').addEventListener('click', () => copy(state.swatches.map(swatch => swatch.hex).filter(Boolean).join(', ')));
+  function setupBackground() {
+    const panel = element('background-panel');
+    const field = element('background-hex');
+    const message = element('background-message');
+    const lightness = element('background-lightness');
+    const output = element('background-lightness-value');
+    const marker = element('background-marker');
+    const nightMode = element('night-mode');
+    const themeColor = document.querySelector('meta[name="theme-color"]');
+    const background = state.background;
+    const displayedHex = () => background.night === background.editedAtNight ? background.hex : Chroma.invertLightness(background.hex);
+    const displayedColor = () => Chroma.fromHex(displayedHex());
+    const wheelLightness = () => {
+      const { l } = displayedColor();
+      if (l > .9) return .73;
+      if (l < .14) return .39;
+      return l;
+    };
+    let rangeColor;
+
+    const backgroundPicker = ColorWheel.attach(element('background-wheel'), {
+      getLightness: wheelLightness,
+      getPreviewLightness: () => .69,
+      getColor: displayedColor,
+      onPick(color) { applyBackground(Chroma.toHex(color)); }
+    });
+
+    function renderBackground(requestedLightness) {
+      const hex = displayedHex();
+      const color = Chroma.fromHex(hex);
+      const foreground = Chroma.inkFor(hex);
+      const root = document.documentElement;
+      root.style.setProperty('--background', hex);
+      root.style.setProperty('--foreground', foreground);
+      root.style.colorScheme = foreground === '#FFFFFF' ? 'dark' : 'light';
+      themeColor.content = hex;
+      field.value = hex;
+      lightness.value = requestedLightness ?? Math.round(color.l * 100);
+      output.textContent = `${lightness.value}%`;
+      nightMode.checked = background.night;
+      marker.style.background = hex;
+      ColorWheel.positionMarker(marker, color);
+      if (panel.matches(':popover-open')) backgroundPicker.draw();
+    }
+
+    function clearBackgroundError() {
+      message.hidden = true;
+      field.removeAttribute('aria-invalid');
+    }
+
+    function applyBackground(hex, requestedLightness) {
+      clearBackgroundError();
+      background.hex = hex;
+      background.editedAtNight = background.night;
+      renderBackground(requestedLightness);
+      save();
+    }
+
+    function commitBackgroundHex() {
+      const hex = normalizeHex(field.value);
+      if (!isHex(hex)) {
+        field.setAttribute('aria-invalid', 'true');
+        message.textContent = 'Enter a HEX value with 3 or 6 digits.';
+        message.hidden = false;
+        return;
+      }
+      if (hex !== displayedHex()) {
+        backgroundPicker.reset();
+        applyBackground(hex);
+      } else {
+        clearBackgroundError();
+        field.value = hex;
+      }
+    }
+
+    field.addEventListener('change', commitBackgroundHex);
+    field.addEventListener('keydown', event => {
+      if (event.key === 'Enter') { event.preventDefault(); commitBackgroundHex(); }
+      if (event.key === 'Escape' && field.value !== displayedHex()) {
+        event.preventDefault();
+        clearBackgroundError();
+        field.value = displayedHex();
+      }
+    });
+    lightness.addEventListener('input', () => {
+      rangeColor ??= displayedColor();
+      const value = Number(lightness.value);
+      const color = Chroma.wheelColor(value / 100, rangeColor.h, Chroma.radiusOf(rangeColor));
+      backgroundPicker.reset();
+      applyBackground(Chroma.toHex(color), value);
+    });
+    lightness.addEventListener('change', () => { rangeColor = null; renderBackground(); });
+    nightMode.addEventListener('change', () => {
+      background.night = nightMode.checked;
+      backgroundPicker.reset();
+      clearBackgroundError();
+      renderBackground();
+      save();
+    });
+    panel.addEventListener('toggle', event => {
+      if (event.newState === 'open') backgroundPicker.draw();
+      else { clearBackgroundError(); field.value = displayedHex(); }
+    });
+    renderBackground();
+  }
+
+  setupBackground();
   refresh();
 })();

@@ -65,6 +65,12 @@ const Chroma = (() => {
     return clamp(color.c / (maxChroma(color.l, color.h) || 1));
   }
 
+  function invertLightness(hex) {
+    const { l, c, h } = fromHex(hex);
+    const light = 1 - l;
+    return toHex({ l: light, c: Math.min(c, maxChroma(light, h)), h });
+  }
+
   function angles(mode, anchor) {
     // An achromatic reference has no meaningful hue.
     return anchor.c < .004 ? [] : turns[mode].map(turn => wrap(anchor.h + turn));
@@ -88,10 +94,10 @@ const Chroma = (() => {
   function inkFor(hex) {
     const channels = hex.slice(1).match(/../g).map(channel => toLinear(parseInt(channel, 16) / 255));
     const luminance = channels[0] * .2126 + channels[1] * .7152 + channels[2] * .0722;
-    return luminance > .179 ? '#151328' : '#FFFFFF';
+    return luminance > .179 ? '#000000' : '#FFFFFF';
   }
 
-  return { turns, tau, clamp, wrap, fromHex, maxChroma, toRgb, toHex, wheelColor, radiusOf, angles, quantize, inkFor };
+  return { turns, tau, clamp, wrap, fromHex, maxChroma, toRgb, toHex, wheelColor, radiusOf, angles, quantize, inkFor, invertLightness };
 })();
 
 if (typeof module !== 'undefined') module.exports = Chroma;

@@ -90,16 +90,16 @@ const Chroma = (() => {
     return anchor.c < .018 ? [] : wideZones.map(([offset, width, fade]) => ({ h: wrap(anchor.h + offset), width, fade }));
   }
 
-  function fitWide(color, anchor) {
+  function wideGuidance(color, anchor) {
     const bands = wideBands(anchor);
-    if (!bands.length) return color;
+    if (!bands.length) return { open: true, limit: Infinity };
     const strength = bands.reduce((best, { h, width, fade }) => {
       const t = clamp(1 - (hueDistance(h, color.h) - width) / fade);
       return Math.max(best, t * t * (3 - 2 * t));
     }, 0);
     const quiet = .075 + .055 * clamp(Math.abs(color.l - anchor.l) / .42);
     const limit = quiet + (.4 - quiet) * strength;
-    return color.c <= limit + .0015 ? color : { ...color, c: limit };
+    return { zone: strength === 1, muted: color.c <= quiet, softened: color.c > limit + .0015, limit };
   }
 
   function lightnessSteps(anchor) {
@@ -117,7 +117,10 @@ const Chroma = (() => {
 
   function quantize(color, mode, anchor) {
     if (!anchor || mode === 'exact') return color;
-    if (mode === 'wide') return fitWide(color, anchor);
+    if (mode === 'wide') {
+      const guidance = wideGuidance(color, anchor);
+      return guidance.softened ? { ...color, c: guidance.limit } : color;
+    }
     const lightness = closestStep(lightnessSteps(anchor), color.l);
     const hues = angles(mode, anchor);
     if (!hues.length || color.c < .004) return { ...color, l: lightness, c: 0 };
@@ -136,7 +139,7 @@ const Chroma = (() => {
     return luminance > .179 ? '#000000' : '#FFFFFF';
   }
 
-  return { turns, tau, chromaSteps, clamp, wrap, fromHex, maxChroma, toRgb, toHex, toLab, wheelColor, radiusOf, angles, wideBands, lightnessSteps, closestStep, quantize, inkFor, invertLightness };
+  return { turns, tau, chromaSteps, clamp, wrap, fromHex, maxChroma, toRgb, toHex, toLab, wheelColor, radiusOf, angles, wideBands, wideGuidance, lightnessSteps, closestStep, quantize, inkFor, invertLightness };
 })();
 
 if (typeof module !== 'undefined') module.exports = Chroma;

@@ -13,7 +13,8 @@
     dice: '<rect x="3.5" y="3.5" width="17" height="17" rx="4"/><circle cx="8" cy="8" r="1.1" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.1" fill="currentColor" stroke="none"/><circle cx="16" cy="16" r="1.1" fill="currentColor" stroke="none"/>',
     snap: '<path d="M5 5v7a7 7 0 0 0 14 0V5h-4v7a3 3 0 0 1-6 0V5ZM5 8h4m6 0h4"/>',
     undo: '<path d="M9 5l-5 5 5 5m-5-5h10a5 5 0 0 1 0 10h-2"/>',
-    redo: '<path d="M15 5l5 5-5 5m5-5H10a5 5 0 0 0 0 10h2"/>'
+    redo: '<path d="M15 5l5 5-5 5m5-5H10a5 5 0 0 0 0 10h2"/>',
+    grip: '<path stroke-width="3" d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01"/>'
   };
   const element = id => document.getElementById(id);
   const icon = name => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[name]}</svg>`;
@@ -91,7 +92,7 @@
       if (saved?.swatches?.length && saved.swatches.every(swatch => Number.isSafeInteger(swatch.id) && (swatch.hex === null || isHex(swatch.hex)) && (swatch.input === null || isHex(swatch.input)) && (!swatch.locked || swatch.hex)) && Object.hasOwn(Chroma.turns, saved.mode)) {
         if (saved.version === undefined && saved.mode === 'analogous') saved.mode = defaultMode;
         saved.version = paletteVersion;
-        if (!saved.swatches.some(swatch => swatch.id === saved.activeId)) saved.activeId = saved.swatches[0].id;
+        if (saved.activeId !== null && !saved.swatches.some(swatch => swatch.id === saved.activeId)) saved.activeId = saved.swatches[0].id;
         saved.nextId = saved.swatches.reduce((id, swatch) => Math.max(id, swatch.id + 1), saved.nextId || 1);
         if (!isHex(saved.background?.hex)) saved.background = defaultBackground();
         saved.modes ??= {};
@@ -117,9 +118,10 @@
   const active = () => state.swatches.find(swatch => swatch.id === state.activeId);
   const locked = () => state.swatches.filter(swatch => swatch.locked);
   const anchor = () => state.swatches.find(swatch => swatch.locked);
-  const referenceSwatch = () => anchor() ?? state.swatches.find(swatch => swatch.hex);
+  const referenceSwatch = () => anchor() ?? state.swatches.find(swatch => swatch.id === state.referenceId && swatch.hex)
+    ?? state.swatches.find(swatch => swatch.hex);
   const referenceColor = () => referenceSwatch() ? Chroma.fromHex(referenceSwatch().hex) : null;
-  const editingReference = () => active().id === referenceSwatch()?.id;
+  const editingReference = () => state.activeId !== null && active()?.id === referenceSwatch()?.id;
   const editReference = () => editingReference() || state.mode === 'exact' ? null : referenceColor();
   const swatchLevels = reference => reference && state.mode !== 'wide' ? Chroma.lightnessSteps(reference) : [];
   const swatches = element('swatches');
@@ -137,6 +139,7 @@
   const guides = element('guides');
   const anchorSlot = element('anchor-slot');
   const valueMessage = element('value-message');
+  const wideFeedback = element('wide-feedback');
   const harmonyButtons = [...element('harmonies').querySelectorAll('button')];
   const cards = new Map();
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -146,9 +149,11 @@
   let rangeSource;
   let toastTimer;
   let toastAnchor;
+  let dragSession;
+  let suppressSwatchClick;
   const picker = ColorWheel.attach(wheel, {
     getLightness: () => shade,
-    getColor: () => active().hex ? Chroma.fromHex(active().hex) : null,
+    getColor: () => active()?.hex ? Chroma.fromHex(active().hex) : null,
     onDragStart: () => beginEdit(wheel),
     onDragEnd: () => finishEdit(wheel),
     onPick(color) { rawPoint = color; applyColor(color); },
@@ -156,8 +161,8 @@
   });
 
   function revision() {
-    const { swatches, mode, nextId, background, activeId, modes, slotIds, locks } = state;
-    return { activeId, contents: JSON.stringify({ swatches, mode, nextId, background, modes, slotIds, locks }) };
+    const { swatches, mode, nextId, background, activeId, modes, slotIds, locks, referenceId } = state;
+    return { activeId, contents: JSON.stringify({ swatches, mode, nextId, background, modes, slotIds, locks, referenceId }) };
   }
 
   function readHistory(stack) {
@@ -165,7 +170,8 @@
     return stack.slice(-historyLimit).filter(entry => {
       try {
         const saved = JSON.parse(entry.contents);
-        return saved.swatches.some(swatch => swatch.id === entry.activeId) && Object.hasOwn(Chroma.turns, saved.mode) && isHex(saved.background?.hex);
+        return (entry.activeId === null || saved.swatches.some(swatch => swatch.id === entry.activeId))
+          && Object.hasOwn(Chroma.turns, saved.mode) && isHex(saved.background?.hex);
       } catch { return false; }
     });
   }
@@ -213,19 +219,20 @@
   }
 
   function restoreRevision(from, to) {
+    finishSwatchDrag(false);
     finishEdit();
     const target = from.pop();
     if (!target) return;
     pushRevision(to, committed);
     committed = target;
-    Object.assign(state, { modes: {}, slotIds: undefined }, JSON.parse(target.contents), { activeId: target.activeId });
+    Object.assign(state, { modes: {}, slotIds: undefined, referenceId: undefined }, JSON.parse(target.contents), { activeId: target.activeId });
     restoreBackgroundEdge(state);
     readLayout(state);
     committed = revision();
     reconcileSwatches();
     refreshBackground();
     refresh();
-    revealSwatch(cards.get(state.activeId).card);
+    if (active()) revealSwatch(cards.get(state.activeId).card);
   }
 
   function reconcileSwatches() {
@@ -257,6 +264,115 @@
     const delta = bounds.left < track.left ? bounds.left - track.left : Math.max(0, bounds.right - track.right);
     if (delta) swatches.scrollBy({ left: delta, behavior: smooth ? 'smooth' : 'instant' });
   }
+
+  function moveSwatch(id, target) {
+    const origin = state.slotIds.indexOf(id);
+    if (origin < 0 || target === origin || target < 0 || target >= state.slotIds.length) return;
+    const previousReference = referenceSwatch();
+    if (!anchor()) state.referenceId = previousReference?.id;
+    const [swatch] = state.swatches.splice(origin, 1);
+    state.swatches.splice(target, 0, swatch);
+    state.slotIds.splice(origin, 1);
+    state.slotIds.splice(target, 0, id);
+    if (previousReference?.id !== referenceSwatch()?.id) {
+      applyLocks(state);
+      retune();
+    }
+    reconcileSwatches();
+    refresh();
+  }
+
+  function startSwatchDrag(event, id, card) {
+    if (event.button !== 0 || !event.isPrimary || state.slotIds.length < 2) return;
+    finishSwatchDrag(false);
+    suppressSwatchClick = undefined;
+    dragSession = {
+      id, card, pointerId: event.pointerId, control: event.currentTarget,
+      startX: event.clientX, startY: event.clientY, x: event.clientX,
+      offset: event.clientX - card.getBoundingClientRect().left
+    };
+  }
+
+  function positionSwatchDrag(drag) {
+    const trackLeft = swatches.getBoundingClientRect().left - swatches.scrollLeft;
+    const source = drag.slots[drag.origin];
+    const last = drag.slots.at(-1);
+    const left = Chroma.clamp(drag.x - trackLeft - drag.offset, drag.slots[0].left, last.left + last.width - source.width);
+    const center = left + source.width / 2;
+    let target = drag.origin;
+    while (target > 0 && center < (drag.slots[target - 1].center + drag.slots[target].center) / 2) target -= 1;
+    while (target < drag.slots.length - 1 && center > (drag.slots[target + 1].center + drag.slots[target].center) / 2) target += 1;
+    drag.target = target;
+    drag.slots.forEach((slot, index) => {
+      let translate = 0;
+      if (index === drag.origin) translate = left - source.left;
+      else if (index > drag.origin && index <= target) translate = drag.slots[index - 1].left - slot.left;
+      else if (index < drag.origin && index >= target) translate = drag.slots[index + 1].left - slot.left;
+      slot.card.style.translate = `${translate}px`;
+    });
+  }
+
+  function scrollSwatchDrag(drag) {
+    const track = swatches.getBoundingClientRect();
+    const reach = 34;
+    const left = Chroma.clamp((track.left + reach - drag.x) / reach);
+    const right = Chroma.clamp((drag.x - track.right + reach) / reach);
+    const before = swatches.scrollLeft;
+    if (left || right) swatches.scrollLeft += 12 * (right - left);
+    if (before !== swatches.scrollLeft) positionSwatchDrag(drag);
+    drag.frame = requestAnimationFrame(() => scrollSwatchDrag(drag));
+  }
+
+  function finishSwatchDrag(commit) {
+    const drag = dragSession;
+    if (!drag) return;
+    dragSession = undefined;
+    if (!drag.slots) return;
+    cancelAnimationFrame(drag.frame);
+    if (drag.control.hasPointerCapture(drag.pointerId)) drag.control.releasePointerCapture(drag.pointerId);
+    suppressSwatchClick = drag.id;
+    const before = drag.slots.map(({ card }) => [card, card.getBoundingClientRect().left]);
+    swatches.classList.remove('is-reordering');
+    drag.card.classList.remove('is-dragged');
+    drag.slots.forEach(({ card }) => { card.style.translate = ''; });
+    if (commit) moveSwatch(drag.id, drag.target);
+    if (!reducedMotion.matches) {
+      for (const [card, start] of before) {
+        const delta = start - card.getBoundingClientRect().left;
+        if (Math.abs(delta) > .5) card.animate([{ transform: `translateX(${delta}px)` }, { transform: 'none' }], { duration: 180, easing: 'ease-out' });
+      }
+    }
+  }
+
+  document.addEventListener('pointermove', event => {
+    const drag = dragSession;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    drag.x = event.clientX;
+    if (!drag.slots) {
+      const distance = Math.abs(drag.x - drag.startX);
+      if (distance < 9 || distance < Math.abs(event.clientY - drag.startY)) return;
+      const trackLeft = swatches.getBoundingClientRect().left - swatches.scrollLeft;
+      drag.origin = state.slotIds.indexOf(drag.id);
+      drag.slots = state.slotIds.map(id => {
+        const { card } = cards.get(id);
+        const rect = card.getBoundingClientRect();
+        const left = rect.left - trackLeft;
+        return { card, left, width: rect.width, center: left + rect.width / 2 };
+      });
+      drag.control.setPointerCapture(event.pointerId);
+      swatches.classList.add('is-reordering');
+      drag.card.classList.add('is-dragged');
+      scrollSwatchDrag(drag);
+    }
+    event.preventDefault();
+    positionSwatchDrag(drag);
+  });
+  document.addEventListener('pointerup', event => {
+    if (dragSession?.pointerId === event.pointerId) finishSwatchDrag(true);
+  });
+  document.addEventListener('pointercancel', event => {
+    if (dragSession?.pointerId === event.pointerId) finishSwatchDrag(false);
+  });
 
   function afterResize(card, finish) {
     card.getBoundingClientRect();
@@ -307,7 +423,7 @@
     if (state.activeId === id) select(state.swatches[Math.min(index, state.swatches.length - 1)].id, true, false);
     else {
       refresh();
-      cards.get(state.activeId).select.focus({ preventScroll: true });
+      cards.get(state.activeId)?.select.focus({ preventScroll: true });
     }
     afterResize(card, () => card.remove());
   }
@@ -315,15 +431,35 @@
   function makeCard(id) {
     const card = document.createElement('div');
     card.className = 'swatch';
-    card.innerHTML = `<button type="button" class="swatch-select"></button><button type="button" class="icon-button remove">${icon('close')}</button><div class="swatch-meta"><div class="swatch-name"><button type="button" class="swatch-copy"><span class="swatch-value"></span>${icon('copy')}</button><span class="swatch-caption"></span></div><button type="button" class="icon-button pin"></button></div>`;
+    card.innerHTML = `<button type="button" class="swatch-select" aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight"></button><button type="button" class="icon-button grip" tabindex="-1">${icon('grip')}</button><button type="button" class="icon-button remove">${icon('close')}</button><div class="swatch-meta"><div class="swatch-name"><button type="button" class="swatch-copy"><span class="swatch-value"></span>${icon('copy')}</button><span class="swatch-caption"></span></div><button type="button" class="icon-button pin"></button></div>`;
     const selectButton = card.querySelector('.swatch-select');
+    const grip = card.querySelector('.grip');
     const pin = card.querySelector('.pin');
     const remove = card.querySelector('.remove');
     const copyButton = card.querySelector('.swatch-copy');
-    selectButton.addEventListener('click', () => select(id));
+    selectButton.addEventListener('click', event => {
+      if (event.detail > 0 && suppressSwatchClick === id) {
+        suppressSwatchClick = undefined;
+        return;
+      }
+      select(id);
+    });
+    selectButton.addEventListener('pointerdown', event => {
+      if (event.pointerType !== 'touch') startSwatchDrag(event, id, card);
+      else suppressSwatchClick = undefined;
+    });
+    grip.addEventListener('pointerdown', event => startSwatchDrag(event, id, card));
+    selectButton.addEventListener('keydown', event => {
+      if (!event.altKey || !['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+      const index = state.slotIds.indexOf(id);
+      event.preventDefault();
+      moveSwatch(id, index + (event.key === 'ArrowLeft' ? -1 : 1));
+      selectButton.focus({ preventScroll: true });
+      revealSwatch(card);
+    });
     pin.addEventListener('click', event => {
       toggleLock(id);
-      if (event.detail > 0) cards.get(state.activeId).select.focus({ preventScroll: true });
+      if (event.detail > 0) cards.get(state.activeId)?.select.focus({ preventScroll: true });
     });
     remove.addEventListener('click', () => deleteSwatch(id));
     copyButton.addEventListener('click', () => {
@@ -331,7 +467,7 @@
       if (hex) copy(hex, copyButton);
     });
     swatches.append(card);
-    const parts = { card, select: selectButton, pin, remove, copyButton, value: card.querySelector('.swatch-value'), caption: card.querySelector('.swatch-caption') };
+    const parts = { card, select: selectButton, pin, remove, grip, copyButton, value: card.querySelector('.swatch-value'), caption: card.querySelector('.swatch-caption') };
     cards.set(id, parts);
     return parts;
   }
@@ -340,7 +476,7 @@
     randomizeButton.disabled = state.swatches.every(swatch => swatch.locked);
     state.swatches.forEach((swatch, index) => {
       const parts = cards.get(swatch.id) ?? makeCard(swatch.id);
-      const { card, select, pin, remove, copyButton, value, caption } = parts;
+      const { card, select, pin, remove, grip, copyButton, value, caption } = parts;
       const current = swatch.id === state.activeId;
       card.classList.toggle('active', current);
       card.classList.toggle('empty', !swatch.hex);
@@ -366,6 +502,7 @@
       remove.disabled = state.swatches.length === 1;
       remove.title = 'Remove swatch';
       remove.setAttribute('aria-label', `Remove swatch ${index + 1}`);
+      grip.setAttribute('aria-label', `Drag swatch ${index + 1} to reorder`);
     });
   }
 
@@ -390,16 +527,44 @@
     container.replaceChildren(...rays, ...zones);
   }
 
+  function renderWideFeedback(swatch, color, reference) {
+    wideFeedback.hidden = true;
+    if (state.mode !== 'wide' || !swatch || swatch.locked || !color || !reference) return null;
+    const current = Chroma.wideGuidance(color, reference);
+    if (swatch.input && swatch.input !== swatch.hex) {
+      const wanted = rawPoint ?? Chroma.fromHex(swatch.input);
+      const fitted = Chroma.quantize(wanted, 'wide', reference);
+      if (fitted !== wanted && Chroma.toHex(fitted) === swatch.hex) {
+        const change = document.createElement('code');
+        change.textContent = `${swatch.input} → ${swatch.hex}`;
+        wideFeedback.replaceChildren(change, ' · Saturation softened');
+        wideFeedback.hidden = false;
+        return 'Saturation softened';
+      }
+    }
+    if (current.open) return 'Open wheel';
+    if (current.muted) return 'Muted tone';
+    return current.zone ? 'Accent zone' : 'Between accent zones';
+  }
+
   function renderWheel(reference, color, readOnly) {
     picker.draw();
     wheel.setAttribute('aria-disabled', readOnly);
     const mode = element('mode');
     mode.textContent = state.mode === 'exact' ? 'Exact HEX' : editingReference() ? 'Reference' : reference ? (state.mode === 'wide' ? 'Soft guidance' : 'Harmony snap') : 'Free pick';
     let help = editingReference() ? 'Editing this color updates the palette.' : 'Click or drag to pick a color.';
-    if (readOnly) help = 'Unlock this swatch to edit its color.';
+    if (!active()) {
+      mode.textContent = 'No selection';
+      help = 'Select a swatch to edit its color.';
+    } else if (readOnly) help = 'Unlock this swatch to edit its color.';
     else if (state.mode === 'exact') help = 'Pick any color or enter its exact HEX.';
-    else if (reference && state.mode === 'wide') help = 'Marked zones support stronger accents. Muted colors can use any hue.';
+    else if (reference && state.mode === 'wide') {
+      mode.textContent = renderWideFeedback(active(), color, reference) ?? 'Soft guidance';
+      help = mode.textContent === 'Open wheel' ? 'A neutral reference leaves all hues open.'
+        : 'Arcs mark strong accent zones. Muted tones can use any hue.';
+    }
     else if (reference) help = reference.c < .004 ? 'Adjust lightness to pick a shade of gray.' : 'The guides show where colors snap.';
+    if (!reference || readOnly || state.mode !== 'wide') wideFeedback.hidden = true;
     element('wheel-help').textContent = help;
     renderGuides(guides, readOnly ? null : reference);
     ColorWheel.positionMarker(marker, color);
@@ -451,26 +616,27 @@
 
   function render() {
     const swatch = active();
-    const color = swatch.hex ? Chroma.fromHex(swatch.hex) : null;
-    const reference = editReference();
-    const steps = swatch.locked ? [] : swatchLevels(reference);
+    const color = swatch?.hex ? Chroma.fromHex(swatch.hex) : null;
+    const reference = swatch ? editReference() : null;
+    const disabled = !swatch || swatch.locked;
+    const steps = disabled ? [] : swatchLevels(reference);
     if (steps.length && !color) shade = Chroma.closestStep(steps, shade);
     renderSwatches();
-    renderWheel(reference, color, swatch.locked);
+    renderWheel(reference, color, disabled);
     renderAnchor();
-    hexField.value = swatch.hex ?? '';
-    hexField.disabled = swatch.locked;
-    range.disabled = swatch.locked;
-    const source = rangeSource ?? Chroma.fromHex(swatch.input ?? swatch.hex ?? '#808080');
+    hexField.value = swatch?.hex ?? '';
+    hexField.disabled = disabled;
+    range.disabled = disabled;
+    const source = rangeSource ?? Chroma.fromHex(swatch?.input ?? swatch?.hex ?? '#808080');
     const radius = Chroma.radiusOf(source);
     renderLightness(range, element('lightness-value'), ticks, shade, steps, level => {
       const sample = Chroma.wheelColor(level, source.h, radius);
       return Chroma.toHex(Chroma.quantize(sample, state.mode, reference));
     });
     lightnessHelp.hidden = !steps.length;
-    selectedTitle.textContent = cards.get(swatch.id).caption.textContent || 'Empty swatch';
-    selectedTitle.style.setProperty('--title-fill', swatch.hex ?? 'transparent');
-    selectedTitle.style.setProperty('--title-ink', swatch.hex ? Chroma.inkFor(swatch.hex) : 'var(--foreground)');
+    selectedTitle.textContent = swatch ? cards.get(swatch.id).caption.textContent || 'Empty swatch' : 'Select a swatch';
+    selectedTitle.style.setProperty('--title-fill', swatch?.hex ?? 'transparent');
+    selectedTitle.style.setProperty('--title-ink', swatch?.hex ? Chroma.inkFor(swatch.hex) : 'var(--foreground)');
   }
 
   function clearHexError() {
@@ -481,7 +647,7 @@
   function refresh() {
     picker.reset();
     rangeSource = undefined;
-    shade = active().hex ? Chroma.fromHex(active().hex).l : .68;
+    shade = active()?.hex ? Chroma.fromHex(active().hex).l : .68;
     clearHexError();
     render();
     save();
@@ -489,7 +655,7 @@
 
   function applyColor(color, exactHex) {
     const swatch = active();
-    if (swatch.locked) return;
+    if (!swatch || swatch.locked) return;
     clearHexError();
     const adjustsPalette = state.mode !== 'exact' && (editingReference() || !referenceSwatch());
     const reference = editReference();
@@ -510,7 +676,7 @@
 
   function commitHex() {
     const swatch = active();
-    if (swatch.locked) return;
+    if (!swatch || swatch.locked) return;
     const hex = normalizeHex(hexField.value);
     if (hex === '#' && !swatch.hex) {
       clearHexError();
@@ -532,10 +698,11 @@
   hexField.addEventListener('change', commitHex);
   hexField.addEventListener('keydown', event => {
     if (event.key === 'Enter') { event.preventDefault(); commitHex(); }
-    if (event.key === 'Escape') { clearHexError(); hexField.value = active().hex ?? ''; }
+    if (event.key === 'Escape') { clearHexError(); hexField.value = active()?.hex ?? ''; }
   });
   range.addEventListener('input', () => {
     const swatch = active();
+    if (!swatch) return;
     const steps = swatchLevels(editReference());
     const index = Number(range.value);
     const value = steps.length ? steps[index] : index / 100;
@@ -549,15 +716,17 @@
 
   function selectMode(mode) {
     if (mode === state.mode) return;
-    const { swatches, activeId, background } = state;
+    finishSwatchDrag(false);
+    const { swatches, background } = state;
     const existing = state.modes[mode];
     const lockKey = JSON.stringify(state.locks);
-    state.modes[state.mode] = { swatches, activeId, background, referenceHex: referenceSwatch()?.hex, lockKey };
+    state.modes[state.mode] = { swatches, background, referenceHex: referenceSwatch()?.hex, referenceId: state.referenceId, lockKey };
     delete state.modes[mode];
     state.mode = mode;
     const savedSwatches = new Map((existing?.swatches ?? swatches).map(swatch => [swatch.id, swatch]));
     state.swatches = state.slotIds.map(id => ({ id, hex: null, input: null, ...savedSwatches.get(id) }));
-    state.activeId = state.slotIds.includes(existing?.activeId) ? existing.activeId : activeId;
+    if (existing) state.referenceId = existing.referenceId ?? existing.swatches.find(swatch => swatch.hex)?.id;
+    state.activeId = null;
     state.background = existing?.background ?? { ...background };
     restoreBackgroundEdge(state);
     applyLocks(state);
@@ -572,7 +741,6 @@
     if (!existing || existing.referenceHex !== referenceSwatch()?.hex) retune();
     else if (existing.lockKey !== lockKey) retuneBackground();
     refresh();
-    revealSwatch(cards.get(state.activeId).card);
   }
 
   harmonyButtons.forEach(button => button.addEventListener('click', () => selectMode(button.dataset.mode)));
@@ -580,6 +748,7 @@
   function randomizePalette() {
     const editable = state.swatches.filter(swatch => !swatch.locked);
     if (!editable.length) return;
+    if (!anchor()) state.referenceId = undefined;
     const colors = PaletteHarmony.generate(editable.map(swatch => swatch.hex), state.mode, {
       anchorHex: anchor()?.hex,
       related: locked().map(swatch => swatch.hex)
@@ -756,7 +925,8 @@
       snapControl.checked = snapping() && !snapControl.disabled;
       snapHelp.hidden = !snapping() && !snapControl.disabled;
       snapHelp.textContent = snapControl.disabled ? 'Exact mode keeps your background HEX.'
-        : reference ? 'New picks follow this palette’s harmony.' : 'Add a color to guide new picks.';
+        : reference && state.mode === 'wide' ? 'Arcs mark accent zones. Wide softens very saturated colors between them.'
+          : reference ? 'New picks follow this palette’s harmony.' : 'Add a color to guide new picks.';
       nightMode.checked = background.night;
       marker.style.background = hex;
       ColorWheel.positionMarker(marker, color);

@@ -28,7 +28,8 @@
     const colors = [seed, ...PaletteHarmony.match(['#F19B93', '#818DEB'], defaultMode, Chroma.fromHex(seed))];
     return {
       swatches: colors.map((hex, index) => ({ id: index + 1, hex, input: hex, locked: false })),
-      activeId: 1, anchorId: null, mode: defaultMode, nextId: 4, version: paletteVersion, background: defaultBackground(), modes: {}
+      activeId: 1, mode: defaultMode, nextId: 4, version: paletteVersion,
+      background: defaultBackground(), modes: {}, slotIds: [1, 2, 3], locks: {}
     };
   }
   const isHex = value => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
@@ -48,6 +49,42 @@
     background.lightnessEdge = lightnessEdge(Chroma.fromHex(background.hex).l, steps);
   }
 
+  function readLayout(workspace) {
+    if (Array.isArray(workspace.slotIds)) return;
+    const previousReference = workspace.swatches.find(swatch => swatch.id === workspace.anchorId && swatch.locked)?.hex;
+    workspace.slotIds = workspace.swatches.map(swatch => swatch.id);
+    workspace.locks = Object.fromEntries(workspace.swatches.filter(swatch => swatch.locked && swatch.hex).map(swatch => [swatch.id, swatch.hex]));
+    for (const profile of Object.values(workspace.modes)) {
+      const basis = profile.swatches.find(swatch => swatch.id === profile.anchorId && swatch.locked)
+        ?? profile.swatches.find(swatch => swatch.locked) ?? profile.swatches.find(swatch => swatch.hex);
+      const selected = profile.swatches.findIndex(swatch => swatch.id === profile.activeId);
+      restoreBackgroundEdge(profile);
+      profile.referenceHex = basis?.hex;
+      profile.activeId = workspace.slotIds[selected];
+      profile.swatches = profile.swatches.slice(0, workspace.slotIds.length).map((swatch, index) => ({ ...swatch, id: workspace.slotIds[index] }));
+    }
+    applyLocks(workspace);
+    const basis = workspace.swatches.find(swatch => swatch.locked);
+    if (previousReference && basis.hex !== previousReference) matchUnlocked(workspace, basis);
+  }
+
+  function applyLocks(workspace) {
+    for (const swatch of workspace.swatches) swatch.locked = Object.hasOwn(workspace.locks, swatch.id);
+    const [basis, ...remaining] = workspace.swatches.filter(swatch => swatch.locked);
+    if (!basis) return;
+    basis.input = basis.hex = workspace.locks[basis.id];
+    if (!remaining.length) return;
+    const matched = PaletteHarmony.match(remaining.map(swatch => workspace.locks[swatch.id]), workspace.mode, Chroma.fromHex(basis.hex));
+    remaining.forEach((swatch, index) => { swatch.input = swatch.hex = matched[index]; });
+  }
+
+  function matchUnlocked(workspace, basis) {
+    const editable = workspace.swatches.filter(swatch => swatch.hex && !swatch.locked && swatch.id !== basis.id);
+    if (!editable.length) return;
+    const matched = PaletteHarmony.match(editable.map(swatch => swatch.hex), workspace.mode, Chroma.fromHex(basis.hex));
+    editable.forEach((swatch, index) => { swatch.input = swatch.hex = matched[index]; });
+  }
+
   function restore() {
     try {
       const saved = JSON.parse(localStorage.getItem(storageKey));
@@ -55,13 +92,14 @@
         if (saved.version === undefined && saved.mode === 'analogous') saved.mode = defaultMode;
         saved.version = paletteVersion;
         if (!saved.swatches.some(swatch => swatch.id === saved.activeId)) saved.activeId = saved.swatches[0].id;
-        saved.nextId = saved.swatches.reduce((id, swatch) => Math.max(id, swatch.id + 1), 1);
+        saved.nextId = saved.swatches.reduce((id, swatch) => Math.max(id, swatch.id + 1), saved.nextId || 1);
         if (!isHex(saved.background?.hex)) saved.background = defaultBackground();
         saved.modes ??= {};
         if (saved.background.hex === '#F3F3F1' && !saved.background.editedAtNight && !saved.background.custom) {
           saved.background.hex = defaultBackground().hex;
         }
         restoreBackgroundEdge(saved);
+        readLayout(saved);
         return saved;
       }
     } catch {}
@@ -78,7 +116,7 @@
   let editSource = null;
   const active = () => state.swatches.find(swatch => swatch.id === state.activeId);
   const locked = () => state.swatches.filter(swatch => swatch.locked);
-  const anchor = () => locked().find(swatch => swatch.id === state.anchorId) ?? locked()[0];
+  const anchor = () => state.swatches.find(swatch => swatch.locked);
   const referenceSwatch = () => anchor() ?? state.swatches.find(swatch => swatch.hex);
   const referenceColor = () => referenceSwatch() ? Chroma.fromHex(referenceSwatch().hex) : null;
   const editingReference = () => active().id === referenceSwatch()?.id;
@@ -116,8 +154,8 @@
   });
 
   function revision() {
-    const { swatches, anchorId, mode, nextId, background, activeId, modes } = state;
-    return { activeId, contents: JSON.stringify({ swatches, anchorId, mode, nextId, background, modes }) };
+    const { swatches, mode, nextId, background, activeId, modes, slotIds, locks } = state;
+    return { activeId, contents: JSON.stringify({ swatches, mode, nextId, background, modes, slotIds, locks }) };
   }
 
   function readHistory(stack) {
@@ -178,8 +216,9 @@
     if (!target) return;
     pushRevision(to, committed);
     committed = target;
-    Object.assign(state, { modes: {} }, JSON.parse(target.contents), { activeId: target.activeId });
+    Object.assign(state, { modes: {}, slotIds: undefined }, JSON.parse(target.contents), { activeId: target.activeId });
     restoreBackgroundEdge(state);
+    readLayout(state);
     committed = revision();
     reconcileSwatches();
     refreshBackground();
@@ -207,10 +246,7 @@
     const basis = referenceSwatch();
     if (!basis) return;
     retuneBackground();
-    const editable = state.swatches.filter(swatch => swatch.hex && !swatch.locked && swatch.id !== basis.id);
-    if (!editable.length) return;
-    const matched = PaletteHarmony.match(editable.map(swatch => swatch.hex), state.mode, Chroma.fromHex(basis.hex));
-    editable.forEach((swatch, index) => { swatch.input = swatch.hex = matched[index]; });
+    matchUnlocked(state, basis);
   }
 
   function revealSwatch(card, smooth = false) {
@@ -242,10 +278,10 @@
   function toggleLock(id) {
     const swatch = state.swatches.find(item => item.id === id);
     if (!swatch?.hex) return;
-    const previousAnchor = anchor()?.id;
-    swatch.locked = !swatch.locked;
-    state.anchorId = swatch.locked ? previousAnchor ?? id : anchor()?.id ?? null;
+    if (swatch.locked) delete state.locks[id];
+    else state.locks[id] = swatch.hex;
     swatch.input = swatch.hex;
+    applyLocks(state);
     retune();
     refresh();
   }
@@ -260,10 +296,12 @@
     card.inert = true;
     card.classList.add('is-collapsed');
     state.swatches.splice(index, 1);
-    if (wasReference) {
-      state.anchorId = locked()[0]?.id ?? null;
-      retune();
-    } else if (wasLocked) retuneBackground();
+    state.slotIds.splice(index, 1);
+    delete state.locks[id];
+    for (const profile of Object.values(state.modes)) profile.swatches = profile.swatches.filter(swatch => swatch.id !== id);
+    if (wasLocked) applyLocks(state);
+    if (wasReference) retune();
+    else if (wasLocked) retuneBackground();
     if (state.activeId === id) select(state.swatches[Math.min(index, state.swatches.length - 1)].id, true, false);
     else {
       refresh();
@@ -357,13 +395,12 @@
   }
 
   function renderAnchor() {
-    const locks = locked();
     const basis = referenceSwatch();
-    const key = locks.map(swatch => `${state.swatches.indexOf(swatch)}:${swatch.id}:${swatch.hex}`).join(',') + `/${basis?.id}:${basis?.hex}`;
+    const key = basis?.id + ':' + basis?.hex;
     if (key !== anchorKey) {
       anchorKey = key;
       anchorSlot.replaceChildren();
-      if (basis && locks.length < 2) {
+      if (basis) {
         const label = document.createElement('span');
         const dot = document.createElement('span');
         label.className = 'anchor-label';
@@ -371,25 +408,6 @@
         dot.style.background = basis.hex;
         label.append('Reference ', dot, basis.hex);
         anchorSlot.append(label);
-      } else if (locks.length > 1) {
-        const picker = document.createElement('div');
-        picker.className = 'anchor-picker';
-        const dropdown = document.createElement('select');
-        dropdown.className = 'anchor-select';
-        dropdown.setAttribute('aria-label', 'Reference color');
-        for (const swatch of locks) {
-          const index = state.swatches.indexOf(swatch) + 1;
-          dropdown.add(new Option(`${swatch.hex} · ${index}`, swatch.id));
-        }
-        dropdown.value = basis.id;
-        dropdown.addEventListener('change', () => {
-          state.anchorId = Number(dropdown.value);
-          retune();
-          refresh();
-          anchorSlot.querySelector('select')?.focus();
-        });
-        picker.append(dropdown);
-        anchorSlot.append(picker);
       }
     }
     harmonyButtons.forEach(button => button.setAttribute('aria-pressed', button.dataset.mode === state.mode));
@@ -517,22 +535,28 @@
 
   function selectMode(mode) {
     if (mode === state.mode) return;
-    const { swatches, activeId, anchorId, nextId, background } = state;
-    const basis = anchor();
+    const { swatches, activeId, background } = state;
     const existing = state.modes[mode];
-    state.modes[state.mode] = { swatches, activeId, anchorId, nextId, background };
+    const lockKey = JSON.stringify(state.locks);
+    state.modes[state.mode] = { swatches, activeId, background, referenceHex: referenceSwatch()?.hex, lockKey };
     delete state.modes[mode];
     state.mode = mode;
-    if (existing) Object.assign(state, existing);
-    else {
-      state.swatches = swatches.map(swatch => ({ ...swatch, locked: swatch.id === basis?.id }));
-      state.anchorId = basis?.id ?? null;
-      state.background = { ...background };
-    }
+    const savedSwatches = new Map((existing?.swatches ?? swatches).map(swatch => [swatch.id, swatch]));
+    state.swatches = state.slotIds.map(id => ({ id, hex: null, input: null, ...savedSwatches.get(id) }));
+    state.activeId = state.slotIds.includes(existing?.activeId) ? existing.activeId : activeId;
+    state.background = existing?.background ?? { ...background };
     restoreBackgroundEdge(state);
+    applyLocks(state);
+    const missing = state.swatches.filter(swatch => !swatch.hex && !savedSwatches.has(swatch.id));
+    if (missing.length) {
+      const related = state.swatches.map(swatch => swatch.hex).filter(Boolean);
+      const colors = PaletteHarmony.generate(missing.map(() => null), state.mode, { anchorHex: referenceSwatch()?.hex, related });
+      missing.forEach((swatch, index) => { swatch.input = swatch.hex = colors[index]; });
+    }
     reconcileSwatches();
     refreshBackground();
-    if (!existing) retune();
+    if (!existing || existing.referenceHex !== referenceSwatch()?.hex) retune();
+    else if (existing.lockKey !== lockKey) retuneBackground();
     refresh();
     revealSwatch(cards.get(state.activeId).card);
   }
@@ -588,6 +612,7 @@
     const related = state.swatches.map(swatch => swatch.hex).filter(Boolean);
     const anchorHex = referenceSwatch()?.hex;
     const [hex] = PaletteHarmony.generate([null], state.mode, { anchorHex, related });
+    state.slotIds.push(id);
     state.swatches.push({ id, hex, input: hex, locked: false });
     const { card } = makeCard(id);
     card.classList.add('is-collapsed');

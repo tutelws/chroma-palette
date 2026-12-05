@@ -157,12 +157,9 @@ canvas[aria-disabled='true'] { cursor: default; }
 .harmony-bar #anchor-slot:not(:empty) { margin-inline-start: auto; }
 .harmony-list { display: flex; flex-wrap: wrap; gap: 7px; }
 .harmony-list button { min-height: 31px; padding: 0 8px; }
-.anchor-label, .anchor-select { font: 650 .8rem ui-monospace, Consolas, monospace; }
+.anchor-label { font: 650 .8rem ui-monospace, Consolas, monospace; }
 .anchor-label { display: inline-flex; gap: 6px; align-items: center; }
 .anchor-dot { width: 11px; height: 11px; border: 1px solid var(--line); border-radius: 50%; }
-.anchor-select { appearance: none; padding: 4px 23px 4px 7px; border: 1px solid var(--line); border-radius: 4px; background: var(--background); color: inherit; cursor: pointer; }
-.anchor-picker { position: relative; display: inline-flex; }
-.anchor-picker::after { content: ''; position: absolute; right: 8px; top: 7px; width: 6px; height: 6px; border-right: 1px solid currentColor; border-bottom: 1px solid currentColor; transform: rotate(45deg); pointer-events: none; }
 
 .background-panel {
   position: fixed;

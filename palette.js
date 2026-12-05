@@ -129,6 +129,16 @@
   const editingReference = () => state.activeId !== null && active()?.id === referenceSwatch()?.id;
   const editReference = () => editingReference() || state.mode === 'exact' ? null : referenceColor();
   const swatchLevels = reference => reference ? Chroma.lightnessSteps(reference, state.tolerance) : [];
+  let manualPickerCache;
+  function manualPicker(reference) {
+    if (!reference) return null;
+    const colors = locked().map(swatch => swatch.hex);
+    const key = JSON.stringify([state.mode, state.tolerance, referenceSwatch()?.hex, colors]);
+    if (manualPickerCache?.key !== key) {
+      manualPickerCache = { key, ...PaletteHarmony.createPicker(state.mode, reference, colors, state.tolerance) };
+    }
+    return manualPickerCache;
+  }
   const swatches = element('swatches');
   const randomizeButton = element('randomize');
   const undoButton = element('undo');
@@ -513,10 +523,10 @@
     });
   }
 
-  function renderGuides(container, reference, choose, list, color) {
+  function renderGuides(container, reference, choose, list, color, recommended = []) {
     const points = Chroma.harmonyPoints(state.mode, reference);
     const radialHue = points.length && color?.c > .01 ? Chroma.nearestPoint(color, points).h : reference?.h;
-    const key = JSON.stringify([state.mode, reference?.h, points, radialHue, state.tolerance]);
+    const key = JSON.stringify([state.mode, reference?.h, points, radialHue, state.tolerance, recommended]);
     if (container.dataset.hues === key) return;
     container.dataset.hues = key;
     const zones = state.tolerance ? points.map(point => {
@@ -532,6 +542,10 @@
       dot.className = 'guide-point';
       dot.tabIndex = -1;
       dot.title = `${Math.round(h)}° · ${rules.join(' / ')}`;
+      if (recommended.includes(h)) {
+        dot.classList.add('recommended');
+        dot.title += ' · Favored by locked colors';
+      }
       dot.setAttribute('aria-label', dot.title);
       const angle = h * Chroma.tau / 360;
       dot.style.left = `${50 + 46 * Math.cos(angle)}%`;
@@ -588,11 +602,13 @@
     if (!points.length) return 'Neutral reference';
     if (swatch.input && swatch.input !== swatch.hex) {
       const wanted = rawPoint ?? Chroma.fromHex(swatch.input);
-      const fitted = Chroma.quantize(wanted, 'wide', reference, state.tolerance);
-      if (fitted !== wanted && Chroma.toHex(fitted) === swatch.hex) {
+      const gridColor = Chroma.quantize(wanted, 'wide', reference, state.tolerance);
+      const jointFit = manualPicker(reference).fit(wanted);
+      if ([jointFit, gridColor].some(fitted => fitted !== wanted && Chroma.toHex(fitted) === swatch.hex)) {
         const change = document.createElement('code');
         change.textContent = `${swatch.input} → ${swatch.hex}`;
-        wideFeedback.replaceChildren(change, ' · Adjusted to the snapping grid');
+        wideFeedback.replaceChildren(change, Chroma.toHex(gridColor) === swatch.hex
+          ? ' · Adjusted to the snapping grid' : ' · Adjusted for locked colors');
         wideFeedback.hidden = false;
         return 'Adjusted to tolerance';
       }
@@ -619,13 +635,17 @@
     }
     else if (reference) help = reference.c < .004 ? 'Adjust lightness to pick a shade of gray.' : 'The guides show where colors snap.';
     if (!reference || readOnly || state.mode !== 'wide') wideFeedback.hidden = true;
+    const recommended = readOnly ? [] : manualPicker(reference)?.recommended ?? [];
+    if (recommended.length) help = 'Outlined rim dots show hues favored by your locked colors. All dots are selectable.';
     element('wheel-help').textContent = help;
     renderGuides(guides, state.mode === 'exact' ? null : referenceColor(), (hue, radius) => {
       const selected = active();
       if (!selected || selected.locked) return;
       const current = selected.hex ? Chroma.fromHex(selected.hex) : null;
-      applyColor(Chroma.wheelColor(shade, hue ?? 0, radius ?? (hue === null ? 0 : current ? Math.max(.35, Chroma.radiusOf(current)) : .65)));
-    }, element('point-list'), color);
+      picker.reset();
+      const sample = Chroma.wheelColor(shade, hue ?? 0, radius ?? (hue === null ? 0 : current ? Math.max(.35, Chroma.radiusOf(current)) : .65));
+      applyColor(sample, undefined, { keepHue: true });
+    }, element('point-list'), color, recommended);
     ColorWheel.positionMarker(marker, color);
     if (color) marker.style.background = active().hex;
     ColorWheel.positionMarker(intent, reference && rawPoint && !readOnly ? rawPoint : null);
@@ -710,10 +730,9 @@
     hexField.value = swatch?.hex ?? '';
     hexField.disabled = disabled;
     range.disabled = disabled;
-    const source = rangeSource ?? Chroma.fromHex(swatch?.input ?? swatch?.hex ?? '#808080');
-    const radius = Chroma.radiusOf(source);
+    const source = rangeSource ?? lightnessSource(swatch, reference);
     renderLightness(range, element('lightness-value'), ticks, shade, steps, level => {
-      const sample = Chroma.wheelColor(level, source.h, radius);
+      const sample = Chroma.wheelColor(level, source.h, source.radius);
       return Chroma.toHex(Chroma.quantize(sample, state.mode, reference, state.tolerance));
     }, steps.length ? Chroma.lightnessSteps(reference) : []);
     lightnessHelp.hidden = !steps.length;
@@ -736,13 +755,14 @@
     save();
   }
 
-  function applyColor(color, exactHex) {
+  function applyColor(color, exactHex, { keepHue = false } = {}) {
     const swatch = active();
     if (!swatch || swatch.locked) return;
     clearHexError();
     const adjustsPalette = state.mode !== 'exact' && (editingReference() || !referenceSwatch());
     const reference = editReference();
-    const applied = Chroma.quantize(color, state.mode, reference, state.tolerance);
+    const joint = keepHue ? null : manualPicker(reference);
+    const applied = joint ? joint.fit(color) : Chroma.quantize(color, state.mode, reference, state.tolerance);
     swatch.input = exactHex ?? Chroma.toHex(color);
     swatch.hex = applied === color ? swatch.input : Chroma.toHex(applied);
     shade = applied.l;
@@ -783,6 +803,13 @@
     if (event.key === 'Enter') { event.preventDefault(); commitHex(); }
     if (event.key === 'Escape') { clearHexError(); hexField.value = active()?.hex ?? ''; }
   });
+
+  function lightnessSource(swatch, reference) {
+    const source = Chroma.fromHex(swatch?.input ?? swatch?.hex ?? '#808080');
+    const h = reference && swatch?.hex && locked().length > 1 ? Chroma.fromHex(swatch.hex).h : source.h;
+    return { h, radius: Chroma.radiusOf(source) };
+  }
+
   range.addEventListener('input', () => {
     const swatch = active();
     if (!swatch) return;
@@ -791,8 +818,8 @@
     const value = steps.length ? Chroma.closestStep(steps, position) : position;
     picker.reset();
     if (!swatch.hex) { shade = value; render(); return; }
-    rangeSource ??= Chroma.fromHex(swatch.input ?? swatch.hex);
-    applyColor(Chroma.wheelColor(value, rangeSource.h, Chroma.radiusOf(rangeSource)));
+    rangeSource ??= lightnessSource(swatch, editReference());
+    applyColor(Chroma.wheelColor(value, rangeSource.h, rangeSource.radius), undefined, { keepHue: true });
   });
   range.addEventListener('keydown', event => stepLightness(range, swatchLevels(editReference()), event));
   range.addEventListener('blur', () => { rangeSource = undefined; });

@@ -139,6 +139,7 @@ canvas[aria-disabled='true'] { cursor: default; }
 .guide::after { content: ''; position: absolute; right: 0; top: 0; width: 7px; height: 7px; border: 1px solid #111; border-radius: 50%; background: #fff; transform: translate(50%, -55%); }
 .guide-zone { position: absolute; inset: 0; border-radius: 50%; mask-image: radial-gradient(circle closest-side, transparent 87%, #000 88% 96%, transparent 97%); }
 .guide-point { position: absolute; box-sizing: border-box; width: 8px; height: 8px; padding: 0; transform: translate(-50%, -50%); border: 1px solid #181818; border-radius: 50%; background: #fff; pointer-events: auto; cursor: crosshair; }
+.guide-point.recommended { z-index: 1; box-shadow: 0 0 0 1.5px #fff, 0 0 0 2.5px #181818; }
 .guide-point.neutral { width: 9px; height: 9px; background: #b8b8b8; }
 .guide-ring { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); border: 1px dashed #ffffff82; box-shadow: 0 0 0 .5px #0004; border-radius: 50%; aspect-ratio: 1; }
 .guide-point.radial { width: 6px; height: 6px; }

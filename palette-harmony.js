@@ -9,6 +9,57 @@ const PaletteHarmony = (() => {
     return references.reduce((total, hues) => total + Math.min(...hues.map(hue => angleDistance(hue, color.h))), 0) / references.length;
   }
 
+  const affinity = (color, references) => -.19 * Math.min(1, hueMismatch(color, references) / 75);
+  const separationBonus = squared => 2 * Math.min(.28, Math.sqrt(squared));
+  const nearestDistanceSquared = (lab, references) => Math.min(...references.map(reference => distanceSquared(reference, lab)));
+
+  function createPicker(mode, anchor, related, tolerance) {
+    const fit = color => Chroma.quantize(color, mode, anchor, tolerance);
+    const anchorHex = Chroma.toHex(anchor);
+    const others = [...new Set(related)].filter(hex => hex !== anchorHex);
+    const points = Chroma.harmonyPoints(mode, anchor);
+    if (!others.length || !points.length) return { fit, recommended: [] };
+
+    const references = referenceHues(mode, others);
+    const lockedLab = [Chroma.toLab(anchor), ...others.map(labOf)];
+    const windows = points.map(point => ({ ...point, ...Chroma.pointWindow(points, point, tolerance) }));
+    const strengths = points.map(({ h }) => affinity({ h, radius: 1 }, references));
+    const best = Math.max(...strengths);
+    const spread = best - Math.min(...strengths);
+    const recommended = spread > .002 ? points.filter((point, index) => strengths[index] >= best - spread / 3).map(({ h }) => h) : [];
+
+    function choose(color) {
+      const fitted = fit(color);
+      if (!fitted.c) return fitted;
+      const radius = Chroma.radiusOf(fitted);
+      if (mode === 'wide' && Chroma.isNeutralTint(color, tolerance, radius)) return fitted;
+
+      const intent = Chroma.toLab(Chroma.wheelColor(fitted.l, color.h, radius));
+      function score(option) {
+        const lab = Chroma.toLab(option);
+        const preference = separationBonus(nearestDistanceSquared(lab, lockedLab)) + affinity({ h: option.h, radius }, references);
+        return .55 * preference - 2 * Math.sqrt(distanceSquared(lab, intent)) - .0015 * angleDistance(option.h, color.h);
+      }
+
+      let winner = fitted;
+      let highest = score(fitted);
+      const reach = Math.max(45, angleDistance(fitted.h, color.h));
+      for (const { h, left, right } of windows) {
+        const delta = Chroma.wrap(color.h - h + 180) - 180;
+        const hue = Chroma.wrap(h + Chroma.clamp(delta, -left, right));
+        if (hue === fitted.h || angleDistance(hue, color.h) > reach) continue;
+        const option = Chroma.wheelColor(fitted.l, hue, radius);
+        const rank = score(option);
+        if (rank <= highest) continue;
+        highest = rank;
+        winner = option;
+      }
+      return winner;
+    }
+
+    return { fit: choose, recommended };
+  }
+
   function candidates(mode, anchor, lightness = Chroma.lightnessSteps(anchor)) {
     const hues = Chroma.angles(mode, anchor);
     const unique = new Map();
@@ -86,8 +137,8 @@ const PaletteHarmony = (() => {
     const pool = (usable.length ? usable : all).map(color => {
       return {
         color,
-        separation: Math.min(...existingLab.map(lab => distanceSquared(lab, color.lab))),
-        affinity: -.19 * Math.min(1, hueMismatch(color, references) / 75)
+        separation: nearestDistanceSquared(color.lab, existingLab),
+        affinity: affinity(color, references)
       };
     });
 
@@ -100,7 +151,7 @@ const PaletteHarmony = (() => {
       let highest = -Infinity;
       for (const option of options) {
         const roleBonus = role && option.color.role === role ? .36 : 0;
-        const score = 2 * Math.min(.28, Math.sqrt(option.separation)) + option.affinity + .09 * option.color.radius + .25 * random() + roleBonus;
+        const score = separationBonus(option.separation) + option.affinity + .09 * option.color.radius + .25 * random() + roleBonus;
         if (score <= highest) continue;
         best = option;
         highest = score;
@@ -114,5 +165,5 @@ const PaletteHarmony = (() => {
     return result;
   }
 
-  return { match, generate, createMatcher };
+  return { match, generate, createMatcher, createPicker };
 })();

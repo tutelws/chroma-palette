@@ -7,8 +7,8 @@
   <meta name="description" content="Соберите палитру с цветовым кругом и гармониями OKLCH.">
   <title>Хрома — студия цвета</title>
   <link rel="stylesheet" href="styles.css">
-  <script defer src="color.js"></script>
-  <script defer src="palette.js"></script>
+  <script defer src="color.js?v=2"></script>
+  <script defer src="palette.js?v=2"></script>
 </head>
 <body>
   <header class="topbar">
@@ -49,6 +49,7 @@
         <div class="harmony-settings">
           <div class="harmony-heading"><h3>Гармония</h3><div id="anchor-slot"></div></div>
           <div class="harmony-list" id="harmonies" role="group" aria-label="Цветовая гармония">
+            <button type="button" data-mode="wide">Широкая</button>
             <button type="button" data-mode="analogous">Аналоговая</button>
             <button type="button" data-mode="complementary">Комплементарная</button>
             <button type="button" data-mode="triad">Триада</button>

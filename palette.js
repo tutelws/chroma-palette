@@ -13,9 +13,11 @@
   document.querySelectorAll('[data-icon]').forEach(node => { node.innerHTML = icon(node.dataset.icon); });
 
   const storageKey = 'chroma-palette-v1';
+  const paletteVersion = 2;
+  const defaultMode = 'wide';
   const initial = () => ({
     swatches: ['#A98AF2', '#F19B93', '#818DEB'].map((hex, index) => ({ id: index + 1, hex, input: hex, locked: false })),
-    activeId: 1, anchorId: null, mode: 'analogous', nextId: 4
+    activeId: 1, anchorId: null, mode: defaultMode, nextId: 4, version: paletteVersion
   });
   const isHex = value => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
 
@@ -23,6 +25,8 @@
     try {
       const saved = JSON.parse(localStorage.getItem(storageKey));
       if (saved?.swatches?.length && saved.swatches.every(swatch => Number.isSafeInteger(swatch.id) && (swatch.hex === null || isHex(swatch.hex)) && (swatch.input === null || isHex(swatch.input)) && (!swatch.locked || swatch.hex)) && Object.hasOwn(Chroma.turns, saved.mode)) {
+        if (saved.version === undefined && saved.mode === 'analogous') saved.mode = defaultMode;
+        saved.version = paletteVersion;
         if (!saved.swatches.some(swatch => swatch.id === saved.activeId)) saved.activeId = saved.swatches[0].id;
         saved.nextId = saved.swatches.reduce((id, swatch) => Math.max(id, swatch.id + 1), 1);
         return saved;
@@ -252,7 +256,9 @@
       }
     }
     let help = 'Закрепите образец, чтобы включить привязку.';
-    if (reference) help = reference.c < .004 ? 'Серая опора даёт оттенки серого.' : 'Свободные образцы подстраиваются под цвет-опору.';
+    if (reference?.c < .004) help = 'Серая опора даёт оттенки серого.';
+    else if (reference && state.mode === 'wide') help = 'На круге доступны соседние оттенки и контрастные акценты.';
+    else if (reference) help = 'Свободные образцы подстраиваются под цвет-опору.';
     element('harmony-help').textContent = help;
     harmonyButtons.forEach(button => button.setAttribute('aria-pressed', button.dataset.mode === state.mode));
   }

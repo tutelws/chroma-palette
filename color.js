@@ -1,5 +1,11 @@
 const Chroma = (() => {
-  const turns = { analogous: [-30, 0, 30], complementary: [0, 180], triad: [0, 120, 240], mono: [0] };
+  const turns = {
+    wide: [0, 30, 90, 120, 150, 180, 210, 240, 270, 330],
+    analogous: [-30, 0, 30],
+    complementary: [0, 180],
+    triad: [0, 120, 240],
+    mono: [0]
+  };
   const tau = Math.PI * 2;
   const clamp = (value, min = 0, max = 1) => Math.min(max, Math.max(min, value));
   const wrap = angle => ((angle % 360) + 360) % 360;

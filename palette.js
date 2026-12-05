@@ -53,6 +53,7 @@
   const randomizeButton = element('randomize');
   const wheel = element('wheel');
   const hexField = element('hex');
+  const selectedTitle = element('selected-title');
   const range = element('lightness');
   const ticks = element('lightness-ticks');
   const lightnessHelp = element('lightness-help');
@@ -292,7 +293,9 @@
     if (ticks.childElementCount !== steps.length) {
       ticks.replaceChildren(...steps.map(() => document.createElement('span')));
     }
-    element('selected-title').textContent = `Swatch ${state.swatches.indexOf(swatch) + 1}`;
+    selectedTitle.textContent = cards.get(swatch.id).caption.textContent || 'Empty swatch';
+    selectedTitle.style.setProperty('--title-fill', swatch.hex ?? 'transparent');
+    selectedTitle.style.setProperty('--title-ink', swatch.hex ? Chroma.inkFor(swatch.hex) : 'var(--foreground)');
   }
 
   function clearHexError() {
@@ -346,6 +349,8 @@
     else { clearHexError(); hexField.value = hex; }
   }
 
+  hexField.addEventListener('focus', () => hexField.select());
+  hexField.addEventListener('click', () => hexField.select());
   hexField.addEventListener('change', commitHex);
   hexField.addEventListener('keydown', event => {
     if (event.key === 'Enter') { event.preventDefault(); commitHex(); }

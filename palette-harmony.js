@@ -29,6 +29,15 @@ const PaletteHarmony = (() => {
   }
 
   function createMatcher(mode, anchor, related = [], lightness) {
+    if (mode === 'exact') return hex => hex;
+    if (mode === 'wide') return (hex, shade) => {
+      const source = Chroma.fromHex(hex);
+      const pick = shade === undefined || shade === source.l ? source : {
+        ...source, l: shade, c: Math.min(source.c, Chroma.maxChroma(shade, source.h))
+      };
+      const fitted = Chroma.quantize(pick, mode, anchor);
+      return fitted === source ? hex : Chroma.toHex(fitted);
+    };
     const references = referenceHues(mode, related);
     const palette = candidates(mode, anchor, lightness).map(color => ({
       color,
@@ -54,6 +63,29 @@ const PaletteHarmony = (() => {
     return colors.map(hex => closest(hex));
   }
 
+  function wideCandidates(anchor, existing, random) {
+    const bands = Chroma.wideBands(anchor);
+    const accents = bands.filter(({ h }) => angleDistance(h, anchor.h) > 70);
+    const chromatic = existing.map(Chroma.fromHex).filter(color => color.c > .10 && (anchor.c < .018 || angleDistance(color.h, anchor.h) > 65));
+    const accent = chromatic.length ? chromatic[Math.floor(random() * chromatic.length)].h
+      : accents.length ? accents[Math.floor(random() * accents.length)].h : random() * 360;
+    const options = new Map();
+    for (const role of ['accent', 'neutral', 'support']) {
+      for (let i = 0; i < 32; i += 1) {
+        const l = role === 'neutral' ? .22 + random() * .75 : .32 + random() * .58;
+        const center = role === 'accent' || random() < .4 ? accent : anchor.h;
+        const h = Chroma.wrap(center + (random() - .5) * 48);
+        const ceiling = Chroma.maxChroma(l, h);
+        const c = role === 'accent' ? ceiling * (.62 + random() * .35)
+          : Math.min(ceiling, role === 'neutral' ? random() * .052 : .042 + random() * .088);
+        const color = Chroma.quantize({ l, c, h }, 'wide', anchor);
+        const hex = Chroma.toHex(color);
+        if (!options.has(hex)) options.set(hex, { ...color, hex, lab: labOf(hex), radius: ceiling ? color.c / ceiling : 0, role });
+      }
+    }
+    return [...options.values()];
+  }
+
   function generate(previousColors, mode, { anchorHex, related = [], random = Math.random } = {}) {
     if (!previousColors.length) return [];
     const result = [];
@@ -61,20 +93,17 @@ const PaletteHarmony = (() => {
       const seed = Chroma.wheelColor(.48 + random() * .29, random() * 360, .57 + random() * .29);
       anchorHex = Chroma.toHex(seed);
       result.push(anchorHex);
-      if (mode === 'wide') {
-        const schemes = ['analogous', 'complementary', 'triad'];
-        mode = schemes[Math.floor(random() * schemes.length)];
-      }
     }
 
+    if (mode === 'exact') mode = 'wide';
     const anchor = Chroma.fromHex(anchorHex);
     const otherColors = [...new Set(related)].filter(hex => hex !== anchorHex);
     const references = referenceHues(mode, otherColors);
     const existing = [anchorHex, ...otherColors];
     const used = new Set(existing);
     const existingLab = existing.map(labOf);
-    const all = candidates(mode, anchor);
-    const usable = all.filter(({ l, radius }) => l >= .23 && l <= .955 && (radius === 0 || radius >= .38));
+    const all = mode === 'wide' ? wideCandidates(anchor, existing, random) : candidates(mode, anchor);
+    const usable = all.filter(({ l, radius }) => l >= .23 && l <= .955 && (mode === 'wide' || radius === 0 || radius >= .38));
     const pool = (usable.length ? usable : all).map(color => {
       return {
         color,
@@ -83,13 +112,16 @@ const PaletteHarmony = (() => {
       };
     });
 
+    const roles = ['accent', 'neutral', 'support', 'support'];
     for (const previous of previousColors.slice(result.length)) {
       const alternatives = pool.filter(({ color }) => !used.has(color.hex) && color.hex !== previous);
       const options = alternatives.length ? alternatives : pool;
+      const role = mode === 'wide' ? roles[(used.size - 1) % roles.length] : null;
       let best = options[0];
       let highest = -Infinity;
       for (const option of options) {
-        const score = 2 * Math.min(.28, Math.sqrt(option.separation)) + option.affinity + .09 * option.color.radius + .25 * random();
+        const roleBonus = role && option.color.role === role ? .36 : 0;
+        const score = 2 * Math.min(.28, Math.sqrt(option.separation)) + option.affinity + .09 * option.color.radius + .25 * random() + roleBonus;
         if (score <= highest) continue;
         best = option;
         highest = score;

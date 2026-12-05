@@ -120,6 +120,8 @@
   const referenceSwatch = () => anchor() ?? state.swatches.find(swatch => swatch.hex);
   const referenceColor = () => referenceSwatch() ? Chroma.fromHex(referenceSwatch().hex) : null;
   const editingReference = () => active().id === referenceSwatch()?.id;
+  const editReference = () => editingReference() || state.mode === 'exact' ? null : referenceColor();
+  const swatchLevels = reference => reference && state.mode !== 'wide' ? Chroma.lightnessSteps(reference) : [];
   const swatches = element('swatches');
   const randomizeButton = element('randomize');
   const undoButton = element('undo');
@@ -367,28 +369,39 @@
     });
   }
 
-  function renderGuides(container, hues) {
-    const key = hues.join(',');
+  function renderGuides(container, reference) {
+    const bands = reference && state.mode === 'wide' ? Chroma.wideBands(reference) : [];
+    const hues = reference && state.mode !== 'wide' ? Chroma.angles(state.mode, reference) : [];
+    const key = JSON.stringify([hues, bands]);
     if (container.dataset.hues === key) return;
     container.dataset.hues = key;
-    container.replaceChildren(...hues.map(hue => {
+    const rays = hues.map(hue => {
       const ray = document.createElement('span');
       ray.className = 'guide';
       ray.style.transform = `rotate(${hue}deg)`;
       return ray;
-    }));
+    });
+    const zones = bands.map(({ h, width }) => {
+      const zone = document.createElement('span');
+      zone.className = 'guide-zone';
+      zone.style.background = `conic-gradient(from ${h + 90 - width}deg, #ffffff9c 0deg ${width * 2}deg, transparent ${width * 2}deg)`;
+      return zone;
+    });
+    container.replaceChildren(...rays, ...zones);
   }
 
   function renderWheel(reference, color, readOnly) {
     picker.draw();
     wheel.setAttribute('aria-disabled', readOnly);
     const mode = element('mode');
-    mode.textContent = editingReference() ? 'Reference' : reference ? 'Harmony snap' : 'Free pick';
+    mode.textContent = state.mode === 'exact' ? 'Exact HEX' : editingReference() ? 'Reference' : reference ? (state.mode === 'wide' ? 'Soft guidance' : 'Harmony snap') : 'Free pick';
     let help = editingReference() ? 'Editing this color updates the palette.' : 'Click or drag to pick a color.';
     if (readOnly) help = 'Unlock this swatch to edit its color.';
+    else if (state.mode === 'exact') help = 'Pick any color or enter its exact HEX.';
+    else if (reference && state.mode === 'wide') help = 'Marked zones support stronger accents. Muted colors can use any hue.';
     else if (reference) help = reference.c < .004 ? 'Adjust lightness to pick a shade of gray.' : 'The guides show where colors snap.';
     element('wheel-help').textContent = help;
-    renderGuides(guides, reference && !readOnly ? Chroma.angles(state.mode, reference) : []);
+    renderGuides(guides, readOnly ? null : reference);
     ColorWheel.positionMarker(marker, color);
     if (color) marker.style.background = active().hex;
     ColorWheel.positionMarker(intent, reference && rawPoint && !readOnly ? rawPoint : null);
@@ -439,8 +452,8 @@
   function render() {
     const swatch = active();
     const color = swatch.hex ? Chroma.fromHex(swatch.hex) : null;
-    const reference = editingReference() ? null : referenceColor();
-    const steps = reference && !swatch.locked ? Chroma.lightnessSteps(reference) : [];
+    const reference = editReference();
+    const steps = swatch.locked ? [] : swatchLevels(reference);
     if (steps.length && !color) shade = Chroma.closestStep(steps, shade);
     renderSwatches();
     renderWheel(reference, color, swatch.locked);
@@ -478,12 +491,13 @@
     const swatch = active();
     if (swatch.locked) return;
     clearHexError();
-    const reference = editingReference() ? null : referenceColor();
+    const adjustsPalette = state.mode !== 'exact' && (editingReference() || !referenceSwatch());
+    const reference = editReference();
     const applied = Chroma.quantize(color, state.mode, reference);
     swatch.input = exactHex ?? Chroma.toHex(color);
-    swatch.hex = reference ? Chroma.toHex(applied) : swatch.input;
+    swatch.hex = applied === color ? swatch.input : Chroma.toHex(applied);
     shade = applied.l;
-    if (!reference) retune();
+    if (adjustsPalette) retune();
     render();
     save();
   }
@@ -522,9 +536,9 @@
   });
   range.addEventListener('input', () => {
     const swatch = active();
-    const reference = editingReference() ? null : referenceColor();
+    const steps = swatchLevels(editReference());
     const index = Number(range.value);
-    const value = reference ? Chroma.lightnessSteps(reference)[index] : index / 100;
+    const value = steps.length ? steps[index] : index / 100;
     picker.reset();
     if (!swatch.hex) { shade = value; render(); return; }
     rangeSource ??= Chroma.fromHex(swatch.input ?? swatch.hex);
@@ -687,8 +701,9 @@
     const themeColor = document.querySelector('meta[name="theme-color"]');
     let background = state.background;
     const snapping = () => background.snapping !== false;
-    const backgroundReference = () => snapping() ? referenceColor() : null;
-    const backgroundLevels = reference => [.045, ...Chroma.lightnessSteps(reference).filter(level => level >= .14 && level <= .90), .985];
+    const backgroundReference = () => snapping() && state.mode !== 'exact' ? referenceColor() : null;
+    const backgroundLevels = reference => reference && state.mode !== 'wide'
+      ? [.045, ...Chroma.lightnessSteps(reference).filter(level => level >= .14 && level <= .90), .985] : [];
     const displayedHex = () => background.night === background.editedAtNight ? background.hex : Chroma.invertLightness(background.hex);
     const displayedColor = () => Chroma.fromHex(displayedHex());
     function displayedEdge() {
@@ -713,8 +728,8 @@
       onDragStart: () => beginEdit(backgroundWheel),
       onDragEnd: () => finishEdit(backgroundWheel),
       onPick(color) {
-        const reference = backgroundReference();
-        const step = reference ? Chroma.closestStep(backgroundLevels(reference), color.l) : undefined;
+        const steps = backgroundLevels(backgroundReference());
+        const step = steps.length ? Chroma.closestStep(steps, color.l) : undefined;
         applyBackground(Chroma.toHex(color), step);
       }
     });
@@ -723,7 +738,7 @@
       const hex = displayedHex();
       const color = Chroma.fromHex(hex);
       const reference = backgroundReference();
-      const steps = reference ? backgroundLevels(reference) : [];
+      const steps = backgroundLevels(reference);
       const foreground = Chroma.inkFor(hex);
       const root = document.documentElement;
       root.style.setProperty('--background', hex);
@@ -735,15 +750,17 @@
       const radius = Chroma.radiusOf(source);
       renderLightness(lightness, output, lightnessTicks, requestedLightness ?? color.l, steps, level => {
         const sample = Chroma.toHex(Chroma.wheelColor(level, source.h, radius));
-        return reference ? snappedHex(sample, Chroma.closestStep(steps, level)) : sample;
+        return reference ? snappedHex(sample, steps.length ? Chroma.closestStep(steps, level) : level) : sample;
       });
-      snapControl.checked = snapping();
-      snapHelp.hidden = !snapping();
-      snapHelp.textContent = reference ? 'New picks follow this palette’s harmony.' : 'Add a color to guide new picks.';
+      snapControl.disabled = state.mode === 'exact';
+      snapControl.checked = snapping() && !snapControl.disabled;
+      snapHelp.hidden = !snapping() && !snapControl.disabled;
+      snapHelp.textContent = snapControl.disabled ? 'Exact mode keeps your background HEX.'
+        : reference ? 'New picks follow this palette’s harmony.' : 'Add a color to guide new picks.';
       nightMode.checked = background.night;
       marker.style.background = hex;
       ColorWheel.positionMarker(marker, color);
-      renderGuides(backgroundGuides, reference ? Chroma.angles(state.mode, reference) : []);
+      renderGuides(backgroundGuides, reference);
       if (panel.matches(':popover-open')) backgroundPicker.draw();
     }
 
@@ -778,9 +795,12 @@
       if (reference && !/^#(?:FFFFFF|000000)$/i.test(current)) {
         const steps = backgroundLevels(reference);
         const edge = displayedEdge();
-        const level = edge === 'max' ? steps.at(-1) : edge === 'min' ? steps[0] : undefined;
+        const lightness = Chroma.fromHex(current).l;
+        const max = steps.at(-1) ?? Math.max(lightness, .985);
+        const min = steps[0] ?? Math.min(lightness, .045);
+        const level = edge === 'max' ? max : edge === 'min' ? min : undefined;
         const closest = snappedHex(current, level);
-        if (closest !== current) setBackground(closest, edge ?? lightnessEdge(Chroma.fromHex(closest).l, steps));
+        if (closest !== current) setBackground(closest, edge ?? lightnessEdge(Chroma.fromHex(closest).l, steps.length ? steps : [0, 1]));
       }
       renderBackground();
     }
@@ -790,7 +810,8 @@
       const reference = backgroundReference();
       const closest = snappedHex(hex, requestedLightness);
       const level = requestedLightness ?? Chroma.fromHex(closest).l;
-      setBackground(closest, lightnessEdge(level, reference ? backgroundLevels(reference) : [0, 1]));
+      const steps = backgroundLevels(reference);
+      setBackground(closest, lightnessEdge(level, steps.length ? steps : [0, 1]));
       renderBackground(requestedLightness);
       save();
     }
@@ -823,9 +844,9 @@
     });
     lightness.addEventListener('input', () => {
       rangeColor ??= displayedColor();
-      const reference = backgroundReference();
+      const steps = backgroundLevels(backgroundReference());
       const value = Number(lightness.value);
-      const shade = reference ? backgroundLevels(reference)[value] : value / 100;
+      const shade = steps.length ? steps[value] : value / 100;
       const color = Chroma.wheelColor(shade, rangeColor.h, Chroma.radiusOf(rangeColor));
       backgroundPicker.reset();
       applyBackground(Chroma.toHex(color), shade);

@@ -4,12 +4,16 @@ const Chroma = (() => {
     analogous: [-30, 0, 30],
     complementary: [0, 180],
     triad: [0, 120, 240],
-    mono: [0]
+    mono: [0],
+    exact: []
   };
+  // Full-chroma zones for close hues, complements, and split or triadic accents.
+  const wideZones = [[0, 44, 25], [90, 13, 22], [120, 25, 24], [180, 39, 24], [240, 25, 24], [270, 13, 22]];
   const tau = Math.PI * 2;
   const chromaSteps = [0, .14, .26, .38, .50, .62, .74, .86, 1];
   const clamp = (value, min = 0, max = 1) => Math.min(max, Math.max(min, value));
   const wrap = angle => ((angle % 360) + 360) % 360;
+  const hueDistance = (a, b) => Math.abs(wrap(a - b + 180) - 180);
   const toLinear = value => value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4;
   const toSrgb = value => value <= .0031308 ? 12.92 * value : 1.055 * value ** (1 / 2.4) - .055;
 
@@ -82,6 +86,22 @@ const Chroma = (() => {
     return anchor.c < .004 ? [] : turns[mode].map(turn => wrap(anchor.h + turn));
   }
 
+  function wideBands(anchor) {
+    return anchor.c < .018 ? [] : wideZones.map(([offset, width, fade]) => ({ h: wrap(anchor.h + offset), width, fade }));
+  }
+
+  function fitWide(color, anchor) {
+    const bands = wideBands(anchor);
+    if (!bands.length) return color;
+    const strength = bands.reduce((best, { h, width, fade }) => {
+      const t = clamp(1 - (hueDistance(h, color.h) - width) / fade);
+      return Math.max(best, t * t * (3 - 2 * t));
+    }, 0);
+    const quiet = .075 + .055 * clamp(Math.abs(color.l - anchor.l) / .42);
+    const limit = quiet + (.4 - quiet) * strength;
+    return color.c <= limit + .0015 ? color : { ...color, c: limit };
+  }
+
   function lightnessSteps(anchor) {
     const steps = [];
     for (let offset = -6; offset <= 6; offset += 1) {
@@ -96,13 +116,14 @@ const Chroma = (() => {
   }
 
   function quantize(color, mode, anchor) {
-    if (!anchor) return color;
+    if (!anchor || mode === 'exact') return color;
+    if (mode === 'wide') return fitWide(color, anchor);
     const lightness = closestStep(lightnessSteps(anchor), color.l);
     const hues = angles(mode, anchor);
     if (!hues.length || color.c < .004) return { ...color, l: lightness, c: 0 };
 
     const hue = hues.reduce((closest, option) => {
-      const distance = option => Math.abs(wrap(option - color.h + 180) - 180);
+      const distance = option => hueDistance(option, color.h);
       return distance(option) < distance(closest) ? option : closest;
     });
     const radius = closestStep(chromaSteps, radiusOf(color));
@@ -115,7 +136,7 @@ const Chroma = (() => {
     return luminance > .179 ? '#000000' : '#FFFFFF';
   }
 
-  return { turns, tau, chromaSteps, clamp, wrap, fromHex, maxChroma, toRgb, toHex, toLab, wheelColor, radiusOf, angles, lightnessSteps, closestStep, quantize, inkFor, invertLightness };
+  return { turns, tau, chromaSteps, clamp, wrap, fromHex, maxChroma, toRgb, toHex, toLab, wheelColor, radiusOf, angles, wideBands, lightnessSteps, closestStep, quantize, inkFor, invertLightness };
 })();
 
 if (typeof module !== 'undefined') module.exports = Chroma;
